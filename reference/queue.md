@@ -262,7 +262,8 @@ always released; the class keeps no state between calls.
   entry id, the type and the reason, never the payload (at `error` for `not-allowed` and `failed`, at `warning`
   otherwise); and it is counted as `waffle_queue_unreadable_total{queue,reason}`. That holds once the driver has a
   `QueueObservers`: by default it logs to a `NullLogger` and counts nothing, and only the stream fields keep the
-  reason. The `type` reported is the class the entry names only when it is a class name of at most 255 characters.
+  reason. The `type` reported is the class the entry names, as the entry gives it, only when it is an ASCII class name of
+  at most 255 characters: the entry is untrusted, so a type is never proof of anything.
   A logger or registry that throws stops that `receive()` (the entry is already set aside, so it does not come back).
 - **`acknowledge()`** removes the entry (`XACK`, then `XDEL`).
 - **`release()`** settles the failed delivery and queues the next attempt — at once or delayed — in **one Lua
