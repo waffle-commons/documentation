@@ -174,7 +174,7 @@ final readonly class DtoShapeReader
 
 - **Inputs** are the constructor parameters, in declaration order. A payload is hydrated through the constructor with named arguments, so the `set` hooks and the constructor body always run; nothing writes a property directly.
 - **Outputs** are the readable properties: public, non-static, and not a virtual property with only a `set` hook. A virtual property with a `get` hook is a *computed* output. Asymmetric visibility (`public private(set)`) and `readonly` change nothing for reading.
-- The two sides are matched **by name only**, on purpose: a `password` parameter hashed into a `passwordHash` property is accepted under one name and emitted under the other.
+- The two sides are matched **by name only**: a parameter and a property of the same name are one field, and a parameter with no readable property of its name is input only. Every readable property is an output, so a credential that comes in stays in a private property, or out of the DTO altogether.
 - A field is an `int`, a `float`, a `string`, a `bool`, a backed enum, a nested `#[Dto]` (`self` included) or an `array` whose element type `#[ListOf]` declares; any of them may be nullable (`?T`, `T|null`). A default value is `null`, a scalar, a backed enum case or `[]`. Anything else throws `UnsupportedDtoShapeException`, which names the member.
 
 The reader reflects on every call and caches nothing, so it holds no state across worker requests.
