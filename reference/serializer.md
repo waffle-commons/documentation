@@ -130,8 +130,8 @@ final class JsonCodec
 }
 ```
 
-A body longer than `$maxBytes` is refused before it is parsed (413); one nested deeper than `$maxDepth`, or that is
-not a JSON object, is malformed (400).
+A body longer than `$maxBytes` is refused before it is parsed (413); one that is not JSON, or nested deeper than
+`$maxDepth`, is malformed (400); JSON that is not an object is an invalid payload (422).
 
 ## 5. Normalizers: compiled and interpreted
 
