@@ -287,6 +287,7 @@ final class StreamOptions
         public private(set) string $group = self::DEFAULT_GROUP { set(string $value) { /* not empty */ } },
         public private(set) int $claimIdleMs = self::DEFAULT_CLAIM_IDLE_MS { set(int $value) { /* at least 1 */ } },
         public private(set) int $promoteBatch = self::DEFAULT_PROMOTE_BATCH { set(int $value) { /* at least 1 */ } },
+        public private(set) int $unreadableMaxLength = self::DEFAULT_UNREADABLE_MAX_LENGTH { set(int $value) { /* at least 1 */ } }, // 10 000
     ) {}
 
     public function stream(string $queue): string;     // {prefix}{queue}
@@ -305,7 +306,7 @@ not per process: Redis keeps every consumer name in the group until it is delete
 | `{prefix}{queue}` | stream, consumer group `{group}` | the messages ready for delivery, and the deliveries in flight |
 | `{prefix}{queue}:delayed` | sorted set, scored by due time (ms) | delayed messages and retries waiting for their back-off |
 | `{prefix}{queue}:unreadable` | stream | the entries the codec refused, for inspection, each with `from`, `reason`, `type` and `error` |
-| `{prefix}failed`, `{prefix}failed:order` | hash, sorted set | the dead-letter store |
+| `{prefix}failed`, `{prefix}failed:order` | hash, sorted set | the dead-letter store, kept for its retention window (14 days by default) |
 
 ### `RedisStreams\RedisFailedMessageStore`
 
@@ -317,13 +318,16 @@ final readonly class RedisFailedMessageStore implements FailedMessageStoreInterf
         private EnvelopeCodec $codec,
         private ClockInterface $clock,
         private string $prefix = StreamOptions::DEFAULT_PREFIX,
+        private int $retentionSeconds = self::DEFAULT_RETENTION_SECONDS, // 1 209 600 (14 days); at least 1
         private QueueObservers $observers = new QueueObservers(),
     ) {}
 }
 ```
 
 Each failed message is kept with its full envelope (id, attempts, trace context), the reason and the failure time
-from the clock, in `{prefix}failed` (by id) and `{prefix}failed:order` (by failure time, oldest first). A record it
+from the clock, in `{prefix}failed` (by id) and `{prefix}failed:order` (by failure time, oldest first). Each
+`store()` also trims the records older than the retention window, in the same atomic script: message contents are
+never kept forever. The `:unreadable` stream keeps the most recent `unreadableMaxLength` set-asides. A record it
 cannot read back is skipped by `list()`, which logs a warning with its id and the reason (`missing`, `malformed`,
 or the codec's reason for its envelope), never its content.
 
