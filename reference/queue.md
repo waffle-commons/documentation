@@ -302,7 +302,9 @@ not per process: Redis keeps every consumer name in the group until it is delete
 **Redis keys:**
 
 A queue name keeps to letters, digits, `.`, `_` and `-` (at most 200, `StreamOptions::QUEUE_NAME_PATTERN`), and is not
-`failed` (`RESERVED_QUEUE_NAMES`: the dead-letter store's hash); any other is an `InvalidArgumentException`. With no
+`failed` (`RESERVED_QUEUE_NAMES`: the dead-letter store's hash); any other is an `Exception\InvalidQueueNameException`
+(an `InvalidArgumentException` and a `QueueExceptionInterface`). Give each application a prefix ending in `:` that is
+not the start of another. With no
 `:` in it, a name never produces another queue's keys. An entry whose envelope names another queue than the stream it
 was read from is set aside as `malformed`.
 
