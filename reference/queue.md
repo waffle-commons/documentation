@@ -352,13 +352,16 @@ final readonly class StreamsHealthCheck implements HealthCheckInterface
         private string $queue = QueueDispatcherInterface::DEFAULT_QUEUE,
         private string $name = 'queue',
         private bool $critical = true,
+        private float $timeoutSeconds = self::DEFAULT_TIMEOUT_SECONDS, // 0.5; must be positive
     ) {}
 }
 ```
 
 A `/readyz` probe ([pipeline.md](pipeline.md#orchestrator-probes-ops-0102)): it leases a connection and runs `XLEN` on
 the queue's stream. Up reports `N message(s) waiting`; any failure is reported down with its reason, never thrown, as
-the health contract requires.
+the health contract requires. `XLEN` runs under the probe's own read timeout, whatever the leased client was built
+with, and the client gets an equivalent timeout back before the lease returns to the pool. The lease itself (the
+pool's health check on an idle connection) runs under the client's own timeout.
 
 ### `Exception\QueueException`
 
