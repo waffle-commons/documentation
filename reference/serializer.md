@@ -154,7 +154,7 @@ contracts: no other component consumes them).
 | Provider | When | How |
 | :--- | :--- | :--- |
 | The generated index (`Compiler\NormalizerCompiler`) | production | One generated `final readonly` class per DTO: plain property reads out, a plain constructor call in. No reflection at request time. |
-| `Normalizer\ShapeNormalizerProvider` | development | Reads the DTO shape on demand and normalizes by reflection. No build step. |
+| `Normalizer\ShapeNormalizerProvider` | development | Reads the DTO's shape graph on demand, once per lookup (each DTO it reaches and each enum it reads, once), and normalizes by reflection. No build step. |
 
 Both run every check through `Normalizer\Payload`, so they accept, reject and word errors identically; the test suite
 requires the compiled output to match the interpreted one byte for byte.
@@ -165,6 +165,20 @@ final readonly class ShapeNormalizerProvider implements NormalizerProviderInterf
     public function __construct(
         private DtoShapeReader $reader = new DtoShapeReader(),
     ) {}
+}
+
+/** The normalizers of one DTO graph, built from shapes read once; immutable, built per lookup. */
+final readonly class ShapeGraph implements NormalizerProviderInterface
+{
+    /**
+     * @param array<class-string, DtoShape>    $shapes
+     * @param array<string, list<BackedEnum>> $cases
+     */
+    public function __construct(private array $shapes, private array $cases = []) {}
+
+    public static function of(array $shapes): self;          // reads each enum the inputs name, once
+    public function cases(string $enum): ?array;             // the cases the graph read, or null
+    public static function readCases(string $enum): array;   // by reflection
 }
 
 final readonly class FallbackNormalizerProvider implements NormalizerProviderInterface
