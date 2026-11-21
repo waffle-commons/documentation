@@ -99,14 +99,19 @@ $codec = new EnvelopeCodec(
 // which the 1 s read timeout of the HTTP pools would cut.
 $queuePool = RedisPoolFactory::create($redisDsn, null);
 
+// Every entry set aside as unreadable, and every dead letter list() skips, is logged with its reason
+// (never its content). Add a metrics registry the /waffle-metrics scrape can read to count them too.
+$observers = new QueueObservers(logger: $logger);
+
 $app->add(command: new QueueWorkCommand(
     consumer: new RedisStreamsQueue(
         pool: $queuePool,
         codec: $codec,
         clock: $clock,
         options: new StreamOptions(consumer: gethostname() ?: 'worker'),
+        observers: $observers,
     ),
-    failed: new RedisFailedMessageStore(pool: $queuePool, codec: $codec, clock: $clock),
+    failed: new RedisFailedMessageStore(pool: $queuePool, codec: $codec, clock: $clock, observers: $observers),
     handlers: $handlers,
     resettable: $container, // the application container, reset after every message
     clock: $clock,

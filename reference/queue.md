@@ -260,7 +260,10 @@ always released; the class keeps no state between calls.
   is moved to the queue's `:unreadable` stream and settled, so it never blocks the queue. It is never silent: the
   set-aside entry keeps `from` (its id in the queue), `reason`, `type` and `error`; it is logged with the queue, the
   entry id, the type and the reason, never the payload (at `error` for `not-allowed` and `failed`, at `warning`
-  otherwise); and it is counted as `waffle_queue_unreadable_total{queue,reason}`.
+  otherwise); and it is counted as `waffle_queue_unreadable_total{queue,reason}`. That holds once the driver has a
+  `QueueObservers`: by default it logs to a `NullLogger` and counts nothing, and only the stream fields keep the
+  reason. The `type` reported is the class the entry names only when it is a class name of at most 255 characters.
+  A logger or registry that throws stops that `receive()` (the entry is already set aside, so it does not come back).
 - **`acknowledge()`** removes the entry (`XACK`, then `XDEL`).
 - **`release()`** settles the failed delivery and queues the next attempt — at once or delayed — in **one Lua
   script**: a crash between the two steps cannot drop the message.
