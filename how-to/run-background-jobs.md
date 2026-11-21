@@ -187,7 +187,17 @@ Several workers can share a queue: each delivery goes to one consumer of the gro
 
 A failed delivery comes back after `--backoff` seconds (5 by default), doubled at each further failure and capped at
 an hour. After `--max-attempts` failed deliveries (3 by default) the message goes to the dead-letter store with its
-envelope and the reason. To look at it and replay it:
+envelope and the reason. Each dead letter is kept for the store's retention window (14 days by default,
+`retentionSeconds:`), then trimmed. To look at the dead letters, or remove them, from a terminal:
+
+```bash
+bin/waffle queue:failed                  # the oldest 50: id, queue, message class, attempts, failure time, reason
+bin/waffle queue:failed --remove=<id>    # remove one
+bin/waffle queue:failed --limit=200 --purge  # remove the oldest 200
+```
+
+Register it next to `queue:work`, on the same store:
+`$app->add(command: new QueueFailedCommand(failed: $failedStore));`. To replay one from code:
 
 ```php
 foreach ($failedStore->list(limit: 50) as $failed) {
@@ -199,7 +209,9 @@ foreach ($failedStore->list(limit: 50) as $failed) {
 ```
 
 The store's Redis keys are `waffle:queue:failed` (a hash by id) and `waffle:queue:failed:order` (oldest first), so
-`redis-cli HGETALL waffle:queue:failed` shows the raw records.
+`redis-cli HGETALL waffle:queue:failed` shows the raw records, payloads included. The entries a worker set aside as
+unreadable are in each queue's `waffle:queue:<queue>:unreadable` stream, the most recent 10 000 of them:
+`redis-cli XRANGE waffle:queue:default:unreadable - +` shows them, `XTRIM … MAXLEN 0` empties one.
 
 ## 6. Send mail in the background
 

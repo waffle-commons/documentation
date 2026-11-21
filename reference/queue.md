@@ -478,6 +478,27 @@ The defaults and bounds are the typed constants of `Waffle\Commons\Console\Queue
 Without `pcntl`, a signal stops the worker at once, and the message in flight is delivered again after the claim idle
 time; the worker says so when it starts.
 
+### `queue:failed` (`waffle-commons/console`)
+
+```php
+final readonly class QueueFailedCommand extends AbstractCommand
+{
+    public const int DEFAULT_LIMIT = 50;
+    public const int MAX_LIMIT = 1000;
+
+    public function __construct(private FailedMessageStoreInterface $failed) {}
+}
+```
+
+```
+queue:failed [--limit=<n>] [--remove=<id> | --purge]
+```
+
+It lists the dead letters, oldest first, at most `--limit` (1 to 1000, 50 by default): their id, queue, message
+class, attempts, failure time and reason, never their payload. `--remove=<id>` removes one; `--purge` removes those
+the listing would show. Exit codes: `0`; `64` for an invalid option (nothing is removed); `1` when the store fails.
+The store also trims every dead letter past its retention window on its own.
+
 ---
 
 ## 4. Delivery guarantees
@@ -494,7 +515,7 @@ time; the worker says so when it starts.
 
 ## 5. Worker safety
 
-`RedisStreamsQueue`, `RedisFailedMessageStore`, `EnvelopeCodec`, `StreamsHealthCheck` and `QueueWorkCommand` are
+`RedisStreamsQueue`, `RedisFailedMessageStore`, `EnvelopeCodec`, `StreamsHealthCheck`, `QueueWorkCommand` and `QueueFailedCommand` are
 `final readonly` and keep nothing between calls; `wfl igor` reports 0 KO. The worker is itself a long-running process
 and resets the container after every message.
 
