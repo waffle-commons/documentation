@@ -301,7 +301,8 @@ not per process: Redis keeps every consumer name in the group until it is delete
 
 **Redis keys:**
 
-A queue name keeps to letters, digits, `.`, `_` and `-` (at most 200, `StreamOptions::QUEUE_NAME_PATTERN`), and is not
+A queue name keeps to letters, digits, `.`, `_` and `-` (at most 200: the contracts' `QueueDispatcherInterface::QUEUE_NAME_PATTERN`,
+which `queue:work --queue` and the testing `InMemoryQueue` apply too), and is not
 `failed` (`RESERVED_QUEUE_NAMES`: the dead-letter store's hash); any other is an `Exception\InvalidQueueNameException`
 (an `InvalidArgumentException` and a `QueueExceptionInterface`). Give each application a prefix ending in `:` that is
 not the start of another. With no
