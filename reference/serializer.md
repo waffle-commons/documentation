@@ -196,10 +196,13 @@ final readonly class CompiledNormalizerLoader
 }
 ```
 
-It also writes `serializer-manifest.json`, the SHA-256 of each generated file: the loader requires only the files
-the manifest names, each matching its digest and carrying the generated marker, so a PHP file dropped next to them
-never runs, and a build without a manifest (one compiled before beta8) is not loaded until it is rebuilt. Compile at
-build time into a directory the running workers cannot write (created with mode 0755).
+`bin/waffle serializer:compile` also writes `serializer-manifest.json`, the SHA-256 of each generated file, and the
+loader requires only the files the manifest names, each matching its digest and carrying the generated marker: a stray
+PHP file next to them never runs, and a build without a manifest (one compiled before beta8) is not loaded until it is
+rebuilt. The manifest is a checksum list in the same directory, not a signature: whoever can write the directory can
+rewrite it too. So compile at build time into a directory the running workers cannot write, and point the loader at
+it; the default `var/cache/serializer` is writable by the workers in the skeleton's production image, so override
+`--output` there. The command creates a missing directory with mode 0755; it leaves an existing one as it is.
 
 `CompiledNormalizerLoader::load()` returns the compiled index when `WAFFLE_AOT=1` and the generated files load, backed
 by the interpreted provider for any DTO the build did not cover (`FallbackNormalizerProvider`). Otherwise — the flag
