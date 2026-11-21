@@ -242,6 +242,7 @@ final readonly class RedisStreamsQueue implements QueueDispatcherInterface, Queu
         private StreamOptions $options,
         private TracerInterface $tracer = new NullTracer(),
         private TextMapPropagatorInterface $propagator = new NullTextMapPropagator(),
+        private QueueObservers $observers = new QueueObservers(),
     ) {}
 }
 ```
@@ -256,7 +257,10 @@ always released; the class keeps no state between calls.
   It then reclaims a delivery that a worker left unsettled for longer than `claimIdleMs` (`XAUTOCLAIM`): the crash
   counts as a failed attempt. Only then does it read a new entry (`XREADGROUP`, waiting up to the timeout, 1 ms at
   least). The consumer group is created on first use, from the start of the stream. An entry the codec cannot read
-  is moved to the queue's `:unreadable` stream and settled, so it never blocks the queue.
+  is moved to the queue's `:unreadable` stream and settled, so it never blocks the queue. It is never silent: the
+  set-aside entry keeps `from` (its id in the queue), `reason`, `type` and `error`; it is logged with the queue, the
+  entry id, the type and the reason, never the payload (at `error` for `not-allowed` and `failed`, at `warning`
+  otherwise); and it is counted as `waffle_queue_unreadable_total{queue,reason}`.
 - **`acknowledge()`** removes the entry (`XACK`, then `XDEL`).
 - **`release()`** settles the failed delivery and queues the next attempt — at once or delayed — in **one Lua
   script**: a crash between the two steps cannot drop the message.
@@ -296,7 +300,7 @@ not per process: Redis keeps every consumer name in the group until it is delete
 | :--- | :--- | :--- |
 | `{prefix}{queue}` | stream, consumer group `{group}` | the messages ready for delivery, and the deliveries in flight |
 | `{prefix}{queue}:delayed` | sorted set, scored by due time (ms) | delayed messages and retries waiting for their back-off |
-| `{prefix}{queue}:unreadable` | stream | the entries the codec refused, for inspection |
+| `{prefix}{queue}:unreadable` | stream | the entries the codec refused, for inspection, each with `from`, `reason`, `type` and `error` |
 | `{prefix}failed`, `{prefix}failed:order` | hash, sorted set | the dead-letter store |
 
 ### `RedisStreams\RedisFailedMessageStore`
@@ -309,13 +313,15 @@ final readonly class RedisFailedMessageStore implements FailedMessageStoreInterf
         private EnvelopeCodec $codec,
         private ClockInterface $clock,
         private string $prefix = StreamOptions::DEFAULT_PREFIX,
+        private QueueObservers $observers = new QueueObservers(),
     ) {}
 }
 ```
 
 Each failed message is kept with its full envelope (id, attempts, trace context), the reason and the failure time
 from the clock, in `{prefix}failed` (by id) and `{prefix}failed:order` (by failure time, oldest first). A record it
-cannot read back is skipped by `list()`.
+cannot read back is skipped by `list()`, which logs a warning with its id and the reason (`missing`, `malformed`,
+or the codec's reason for its envelope), never its content.
 
 ### `Envelope\EnvelopeCodec`
 
@@ -330,6 +336,7 @@ final readonly class EnvelopeCodec
 
     public function encode(Envelope $envelope): string;
     public function decode(string $json): ?Envelope;
+    public function read(string $json): Envelope|Unreadable;
     public static function milliseconds(DateTimeImmutable $instant): int;
     public static function instant(int $milliseconds): ?DateTimeImmutable;
 }
@@ -340,6 +347,26 @@ through `DtoSerializerInterface::serialize()`), `attempts`, `available_at` (mill
 `decode()` reads one back **only into a class listed in `$messages`**, through the serializer and so through the
 class constructor and its hooks. It never throws: anything it cannot read — malformed JSON, a missing field, a class
 nobody handles, a payload the message refuses — returns `null`, which the driver sets aside as unreadable.
+`read()` does the same and says why: an `Envelope\Unreadable` with its `reason` (`Enum\UnreadableReason`:
+`malformed`, `not-allowed` for a class not listed, `rejected` for a validation error from the message, `failed` for
+anything else it threw), the `type` the entry names, and, for `failed` only, the exception's class (`error`) and
+message (`detail`). It never carries the payload.
+
+### `QueueObservers`
+
+```php
+final readonly class QueueObservers
+{
+    public const string UNREADABLE_METRIC = 'waffle_queue_unreadable_total';
+
+    public function __construct(
+        public LoggerInterface $logger = new NullLogger(),
+        public ?MetricsRegistryInterface $metrics = null,
+    ) {}
+}
+```
+
+Where the driver and the dead-letter store report what they set aside or skip. Every observer is optional.
 
 ### `Health\StreamsHealthCheck`
 
