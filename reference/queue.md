@@ -328,7 +328,8 @@ Each failed message is kept with its full envelope (id, attempts, trace context)
 from the clock, in `{prefix}failed` (by id) and `{prefix}failed:order` (by failure time, oldest first). Each
 `store()` also trims up to `TRIM_BATCH` (100) records older than the retention window, in the same atomic script.
 Trimming runs only when a message fails: a queue that stops failing keeps its last dead letters until
-`queue:failed --purge` removes them. The `:unreadable` stream keeps the most recent `unreadableMaxLength` set-asides. A record it
+`queue:failed --purge` removes them. A record the codec can no longer read is skipped by the listing, so `--purge`
+never reaches it: remove it by id (`--remove=<id>`), or let a later failure's trim take it. The `:unreadable` stream keeps the most recent `unreadableMaxLength` set-asides. A record it
 cannot read back is skipped by `list()`, which logs a warning with its id and the reason (`missing`, `malformed`,
 or the codec's reason for its envelope), never its content.
 
@@ -499,8 +500,8 @@ It lists the dead letters, oldest first, at most `--limit` (1 to 1000, 50 by def
 class, attempts, failure time and reason, never their payload; the reason is the handler's exception message, so it
 shows whatever that message says. `--remove=<id>` removes one (and reports nothing about an id the store never held);
 `--purge`, which takes no value, removes those the listing would show, one by one: a message that fails again in
-between loses its newer record too, so purge with the workers stopped when that matters. Any other option is a usage
-error. Exit codes: `0`; `64` for an invalid option (nothing is removed); `1` when the store fails.
+between loses its newer record too, so purge with the workers stopped when that matters. Besides the application's
+verbosity flags (`-v`, `--quiet`…), any other option is a usage error. Exit codes: `0`; `64` for an invalid option (nothing is removed); `1` when the store fails.
 
 ---
 
