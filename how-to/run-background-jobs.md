@@ -188,7 +188,8 @@ Several workers can share a queue: each delivery goes to one consumer of the gro
 A failed delivery comes back after `--backoff` seconds (5 by default), doubled at each further failure and capped at
 an hour. After `--max-attempts` failed deliveries (3 by default) the message goes to the dead-letter store with its
 envelope and the reason. Each dead letter is kept for the store's retention window (14 days by default,
-`retentionSeconds:`), then trimmed. To look at the dead letters, or remove them, from a terminal:
+`retentionSeconds:`), then trimmed the next time a message fails. To look at the dead letters, or remove them, from a
+terminal (the reason column is the handler's exception message, so it shows whatever that message says):
 
 ```bash
 bin/waffle queue:failed                  # the oldest 50: id, queue, message class, attempts, failure time, reason
