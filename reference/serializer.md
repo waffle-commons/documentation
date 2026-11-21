@@ -266,7 +266,7 @@ representations are post-v1.
 | `NormalizerException` | 500 | A class has no normalizer, or is a `#[Dto]` the serializer cannot represent: a wiring mistake. |
 | `NotAcceptableException` | 406 | The request's `Accept` header rules JSON out. |
 
-The error handler renders them; a 422 shows the message and the field, as for any validation failure. A `set` hook or a constructor that throws a `ValidationExceptionInterface` (RFC-011) gives the 422 its message; a plain `InvalidArgumentException` gives a generic one (`Field "owner" is invalid.`, `The payload is invalid.` at the root) and stays the previous exception, for the server log.
+The error handler renders them; a 422 shows the message and the field, as for any validation failure. A `set` hook or a constructor that throws a `ValidationExceptionInterface` (RFC-011) gives the 422 its message; a plain `InvalidArgumentException` gives a generic one (`Field "owner" is invalid.`, `The payload is invalid.` at the root) and stays its previous exception: the error handler's log line shows the generic message, and a logger that reads the previous chain sees the original.
 
 ## 9. Worker safety
 
