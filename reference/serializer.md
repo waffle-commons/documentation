@@ -196,6 +196,11 @@ final readonly class CompiledNormalizerLoader
 }
 ```
 
+It also writes `serializer-manifest.json`, the SHA-256 of each generated file: the loader requires only the files
+the manifest names, each matching its digest and carrying the generated marker, so a PHP file dropped next to them
+never runs, and a build without a manifest (one compiled before beta8) is not loaded until it is rebuilt. Compile at
+build time into a directory the running workers cannot write (created with mode 0755).
+
 `CompiledNormalizerLoader::load()` returns the compiled index when `WAFFLE_AOT=1` and the generated files load, backed
 by the interpreted provider for any DTO the build did not cover (`FallbackNormalizerProvider`). Otherwise — the flag
 off, the files missing or broken — it returns the interpreted provider, with a log line saying why. Every successful
