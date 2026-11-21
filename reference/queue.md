@@ -332,10 +332,10 @@ or the codec's reason for its envelope), never its content.
 ```php
 final readonly class EnvelopeCodec
 {
-    /** @param list<class-string<MessageInterface>> $messages The message classes it rebuilds (those a handler handles). */
     public const int DEFAULT_MAX_PAYLOAD_BYTES = 1_048_576; // the serializer's JsonCodec default
     public const int DEFAULT_MAX_PAYLOAD_DEPTH = 64;        // the serializer's JsonCodec default
 
+    /** @param list<class-string<MessageInterface>> $messages The message classes it rebuilds (those a handler handles). */
     public function __construct(
         private DtoSerializerInterface $serializer,
         private array $messages,
@@ -343,7 +343,8 @@ final readonly class EnvelopeCodec
         private int $maxPayloadDepth = self::DEFAULT_MAX_PAYLOAD_DEPTH, // positive
     ) {}
 
-    public function encode(Envelope $envelope): string; // QueueException past the payload limits
+    public function encodeForDispatch(Envelope $envelope): string; // QueueException past the payload limits
+    public function encode(Envelope $envelope): string;            // unbounded: a retry or a dead letter
     public function decode(string $json): ?Envelope;
     public function read(string $json): Envelope|Unreadable;
     public static function milliseconds(DateTimeImmutable $instant): int;
@@ -352,8 +353,9 @@ final readonly class EnvelopeCodec
 ```
 
 Give the codec the limits the consumer's serializer decodes with (its `JsonCodec` byte and depth limits): `encode()`
-refuses a payload longer or deeper than them with a `QueueException`, so `dispatch()` fails where the producer sees
-it, instead of the worker setting the message aside on its first delivery. `encode()` writes the envelope as one JSON object — `id`, `type` (the message class), `queue`, `payload` (the message
+(through `encodeForDispatch()`) refuses a payload longer or deeper than them with a `QueueException`, so `dispatch()` fails where the producer sees
+it, instead of the worker setting the message aside on its first delivery. A retry and a dead letter re-encode
+without the bound (`encode()`): a message that grows when rebuilt must not stop the worker that holds it. `encode()` writes the envelope as one JSON object — `id`, `type` (the message class), `queue`, `payload` (the message
 through `DtoSerializerInterface::serialize()`), `attempts`, `available_at` (milliseconds since the epoch) and `trace`.
 `decode()` reads one back **only into a class listed in `$messages`**, through the serializer and so through the
 class constructor and its hooks. It never throws: anything it cannot read — malformed JSON, a missing field, a class
