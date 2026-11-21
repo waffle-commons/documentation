@@ -375,7 +375,8 @@ through `DtoSerializerInterface::serialize()`), `attempts`, `available_at` (mill
 `decode()` reads one back **only into a class listed in `$messages`**, through the serializer and so through the
 class constructor and its hooks. It never throws: anything it cannot read — malformed JSON, a missing field, a class
 nobody handles, a payload the message refuses — returns `null`, which the driver sets aside as unreadable.
-`read()` does the same and says why: an `Envelope\Unreadable` with its `reason` (`Enum\UnreadableReason`:
+An entry is untrusted: an `attempts` above `EnvelopeCodec::MAX_ATTEMPTS` (1 000 000) or an `id` outside printable
+`[A-Za-z0-9._-]` (at most 64) reads as malformed. `read()` does the same and says why: an `Envelope\Unreadable` with its `reason` (`Enum\UnreadableReason`:
 `malformed`, `not-allowed` for a class not listed, `rejected` for a validation error from the message, `failed` for
 anything else it threw), the `type` the entry names, and, for `failed` only, the exception's class (`error`) and
 message (`detail`). It never carries the payload.
