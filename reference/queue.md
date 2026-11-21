@@ -254,8 +254,9 @@ always released; the class keeps no state between calls.
   context through the tracer and propagator), then adds it to the queue's stream, or to the queue's delayed set
   when `$availableAt` is later than now.
 - **`receive()`** first moves the delayed messages that are due into the stream (at most `promoteBatch` per call).
-  It then reclaims a delivery that a worker left unsettled for longer than `claimIdleMs` (`XAUTOCLAIM`): the crash
-  counts as a failed attempt. Only then does it read a new entry (`XREADGROUP`, waiting up to the timeout, 1 ms at
+  It then reclaims a delivery that a worker left unsettled for longer than `claimIdleMs` (`XAUTOCLAIM`): each worker
+  that stopped while holding it counts as a failed attempt, from Redis's own delivery counter (`XPENDING`), so the
+  count survives every crash. Only then does it read a new entry (`XREADGROUP`, waiting up to the timeout, 1 ms at
   least). The consumer group is created on first use, from the start of the stream. An entry the codec cannot read
   is moved to the queue's `:unreadable` stream and settled, so it never blocks the queue. It is never silent: the
   set-aside entry keeps `from` (its id in the queue), `reason`, `type` and `error`; it is logged with the queue, the
@@ -484,6 +485,9 @@ The defaults and bounds are the typed constants of `Waffle\Commons\Console\Queue
 | :--- | :--- |
 | `0` | On SIGTERM or SIGINT, once the message in flight is settled (with `pcntl`); after `--max-messages` messages; at `--memory-limit`. A supervisor then starts a fresh process. |
 | `1` | The queue or the dead-letter store failed. The message in flight is delivered again once the queue reclaims it. |
+
+A delivery that comes back with all its `--max-attempts` already spent did so only because each delivery stopped a
+worker (a crash, a kill, memory exhaustion): it is dead-lettered without being handled again, with that reason.
 
 Without `pcntl`, a signal stops the worker at once, and the message in flight is delivered again after the claim idle
 time; the worker says so when it starts.
