@@ -486,8 +486,9 @@ The defaults and bounds are the typed constants of `Waffle\Commons\Console\Queue
 | `0` | On SIGTERM or SIGINT, once the message in flight is settled (with `pcntl`); after `--max-messages` messages; at `--memory-limit`. A supervisor then starts a fresh process. |
 | `1` | The queue or the dead-letter store failed. The message in flight is delivered again once the queue reclaims it. |
 
-A delivery that comes back with all its `--max-attempts` already spent did so only because each delivery stopped a
-worker (a crash, a kill, memory exhaustion): it is dead-lettered without being handled again, with that reason.
+A delivery that comes back with all its `--max-attempts` already spent was never settled on its last delivery: a
+worker stopped while holding it (a crash, a kill, memory exhaustion), or held it longer than the claim idle time. It is
+dead-lettered without being handled again, with that reason.
 
 Without `pcntl`, a signal stops the worker at once, and the message in flight is delivered again after the claim idle
 time; the worker says so when it starts.
@@ -520,8 +521,9 @@ verbosity flags (`-v`, `--quiet`…), any other option is a usage error. Exit co
 ## 4. Delivery guarantees
 
 - **At least once.** A handler is idempotent, or de-duplicates on `$envelope->id`.
-- **Keep handlers shorter than `claimIdleMs`** (60 s by default). A delivery still running after that is reclaimed
-  by another worker and delivered a second time.
+- **Keep handlers shorter than `claimIdleMs`** (60 s by default): set it above your slowest handler. A delivery still
+  running after that is reclaimed by another worker, delivered a second time and counted as a failed attempt, so a
+  handler that always outlasts it is dead-lettered, even if it succeeded.
 - **Deploy the handlers before the code that dispatches a new message class.** A worker that does not know the class
   sets the entry aside as unreadable instead of handling it.
 - **One Redis server, or a Sentinel-managed primary — not Redis Cluster.** The release script writes the stream and
