@@ -266,9 +266,11 @@ always released; the class keeps no state between calls.
   reason. The `type` reported is the class the entry names, as the entry gives it, only when it is an ASCII class name of
   at most 255 characters: the entry is untrusted, so a type is never proof of anything.
   A logger or registry that throws stops that `receive()` (the entry is already set aside, so it does not come back).
-- **`acknowledge()`** removes the entry (`XACK`, then `XDEL`).
+- **`acknowledge()`** removes the entry (`XACK`, then `XDEL`). When `XACK` settles nothing (another worker reclaimed the
+  delivery and settled it first), it does nothing and logs a warning.
 - **`release()`** settles the failed delivery and queues the next attempt — at once or delayed — in **one Lua
-  script**: a crash between the two steps cannot drop the message.
+  script**: a crash between the two steps cannot drop the message. A delivery already settled elsewhere is not queued again: the script returns
+  without queueing, and the driver logs a warning.
 
 `acknowledge()` and `release()` throw `QueueException` when the envelope carries no receipt.
 
