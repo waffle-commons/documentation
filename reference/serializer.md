@@ -114,14 +114,15 @@ promoted property is immutable.
 ## 4. `Json\JsonCodec`
 
 ```php
-final readonly class JsonCodec
+final class JsonCodec
 {
     public const int DEFAULT_MAX_BYTES = 1_048_576;
     public const int DEFAULT_MAX_DEPTH = 64;
+    public const int MAX_DEPTH = 2_147_483_647;
 
     public function __construct(
-        public private(set) int $maxBytes = self::DEFAULT_MAX_BYTES,
-        public private(set) int $maxDepth = self::DEFAULT_MAX_DEPTH,
+        public private(set) int $maxBytes = self::DEFAULT_MAX_BYTES, // at least 1, else InvalidArgumentException
+        public private(set) int $maxDepth = self::DEFAULT_MAX_DEPTH, // 1 to MAX_DEPTH, else InvalidArgumentException
     ) {}
 
     public function decodeObject(string $json): array;
