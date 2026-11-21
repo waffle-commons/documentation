@@ -209,8 +209,8 @@ foreach ($failedStore->list(limit: 50) as $failed) {
 }
 ```
 
-The store's Redis keys are `waffle:queue:failed` (a hash by id) and `waffle:queue:failed:order` (oldest first), so
-`redis-cli HGETALL waffle:queue:failed` shows the raw records, payloads included. The entries a worker set aside as
+The store's Redis keys are `waffle:queue:failed:records` (a hash by id) and `waffle:queue:failed:order` (oldest first), so
+`redis-cli HGETALL waffle:queue:failed:records` shows the raw records, payloads included. The entries a worker set aside as
 unreadable are in each queue's `waffle:queue:<queue>:unreadable` stream, the most recent 10 000 of them:
 `redis-cli XRANGE waffle:queue:default:unreadable - +` shows them, `XTRIM … MAXLEN 0` empties one.
 

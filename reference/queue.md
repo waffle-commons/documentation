@@ -301,12 +301,15 @@ not per process: Redis keeps every consumer name in the group until it is delete
 
 **Redis keys:**
 
+A queue name keeps to letters, digits, `.`, `_` and `-` (at most 200, `StreamOptions::QUEUE_NAME`); any other is an
+`InvalidArgumentException`. With no `:` in it, a name never produces another queue's keys or the dead-letter store's.
+
 | Key | Type | Holds |
 | :--- | :--- | :--- |
 | `{prefix}{queue}` | stream, consumer group `{group}` | the messages ready for delivery, and the deliveries in flight |
 | `{prefix}{queue}:delayed` | sorted set, scored by due time (ms) | delayed messages and retries waiting for their back-off |
 | `{prefix}{queue}:unreadable` | stream | the entries the codec refused, for inspection, each with `from`, `reason`, `type` and `error` |
-| `{prefix}failed`, `{prefix}failed:order` | hash, sorted set | the dead-letter store, kept for its retention window (14 days by default) |
+| `{prefix}failed:records`, `{prefix}failed:order` | hash, sorted set | the dead-letter store, kept for its retention window (14 days by default) |
 
 ### `RedisStreams\RedisFailedMessageStore`
 
@@ -325,7 +328,7 @@ final readonly class RedisFailedMessageStore implements FailedMessageStoreInterf
 ```
 
 Each failed message is kept with its full envelope (id, attempts, trace context), the reason and the failure time
-from the clock, in `{prefix}failed` (by id) and `{prefix}failed:order` (by failure time, oldest first). Each
+from the clock, in `{prefix}failed:records` (by id) and `{prefix}failed:order` (by failure time, oldest first). Each
 `store()` also trims up to `TRIM_BATCH` (100) records older than the retention window, in the same atomic script.
 Trimming runs only when a message fails: a queue that stops failing keeps its last dead letters until
 `queue:failed --purge` removes them. A record the codec can no longer read is skipped by the listing, so `--purge`
