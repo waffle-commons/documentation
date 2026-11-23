@@ -24,12 +24,17 @@ waffle:
   security:
     level: 5
     csrf:
-      # Optional 32+ byte signing key, resolved from env WAFFLE_CSRF_SECRET. In
-      # prod, a short value, or neither it nor a valid APP_SECRET, aborts boot.
+      # Optional signing key (the key-material rule), resolved from env WAFFLE_CSRF_SECRET.
+      # In prod, a weak value, or neither it nor a valid APP_SECRET, aborts boot.
       secret: '%env(WAFFLE_CSRF_SECRET)%'
 ```
 
-`CsrfTokenManager` takes the key as given (32 bytes or more, or `InvalidArgumentException`); where the key comes
+`CsrfTokenManager` takes the key as given and checks it against utils' key-material rule,
+`KeyMaterial::isStrong($secret, CsrfConstant::MIN_SECRET_BYTES)` (*since `0.1.0-beta8`*; see
+[utils.md](utils.md#keymaterial--the-rule-for-a-configured-secret)): at least 32 bytes once a hex or base64 key is
+decoded, at least 10 distinct bytes, no repeated 8-byte sequence, no `changeme`. A weaker key throws
+`InvalidArgumentException` at construction, its message stating the rule, never the key. The rule applies to the key
+the manager receives, an HKDF-derived one included (32 random-looking bytes always pass). Where the key comes
 from is the application's choice. Since `0.1.0-beta7`, the skeleton and the workspace resolve it in
 `SecretFactory::csrf()`: `WAFFLE_CSRF_SECRET` when it is set, otherwise
 `hash_hkdf('sha256', APP_SECRET, 32, 'waffle-commons/csrf/v1')`, so every worker, and every replica that shares

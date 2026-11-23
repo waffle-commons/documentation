@@ -1,5 +1,7 @@
 # Reference: Auth Component (`waffle-commons/auth`)
 
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *One key-material rule for every configured key; Basic hash cost caps*
+
 Universal Authentication Bridge — RFC-021. Contracts live in
 `Waffle\Commons\Contracts\Auth`; implementations in `Waffle\Commons\Auth`.
 
@@ -55,27 +57,70 @@ Universal Authentication Bridge — RFC-021. Contracts live in
 | `Identity\UserIdentity` | Hooked + `private(set)` immutable identity; `UserIdentity::fromAssertion(UserAssertionInterface): self`. |
 | `Identity\ClaimMapping` | `__construct(string $subject = 'sub', ?string $email = 'email', ?string $roles = 'roles', ?string $tenant = null)` · `identityFrom(array $claims): UserIdentity`. |
 | `Uab\UserAssertion` | Hooked + `private(set)` VO of the seven claims; virtual `$payload` serializes canonical JSON; enforces `exp − iat ≤ 5`. |
-| `Uab\AuthBridgeSigner` | `__construct(#[\SensitiveParameter] string $secret)` (≥ 32 bytes or `MissingAuthSecretException`) · `sign()` · `hashClientIp()`. |
+| `Uab\AuthBridgeSigner` | `__construct(#[\SensitiveParameter] string $secret)` (the [key-material rule](#the-key-material-rule), or `MissingAuthSecretException`) · `sign()` · `hashClientIp()`. |
 | `Uab\AuthBridgeVerifier` | Same fail-closed constructor · `verify()` — `hash_equals` MAC, temporal window, keyed IP binding. |
 | `Authenticator\JwtAuthenticator` | `Authorization: Bearer` → `TokenValidatorInterface`. |
 | `Authenticator\AssertionAuthenticator` | `X-Wfl-Assert-User` → verifier, IP from `REMOTE_ADDR`. |
-| `Authenticator\ApiKeyAuthenticator` | `__construct(array<string, UserIdentityInterface> $identitiesByKey, string $headerName = 'X-Api-Key')` — `hash_equals` per candidate. |
-| `Authenticator\BasicAuthenticator` | `__construct(#[\SensitiveParameter] array<string, string> $users, list<string> $roles = [])` — `password_verify()` for hashes, `hash_equals()` for opaque tokens. **Hash detection:** a configured value is a **hash** when it contains `$` anywhere, starts with a `{SCHEME}` prefix (`{SSHA}`, `{CRYPT}`, …) or has the shape of a DES crypt(3) value (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`); anything else is an opaque token, so a token must not contain `$`, start with `{…}` or have that shape. Supported hashes are those `password_hash()` writes plus bcrypt `$2a$`/`$2b$`/`$2x$`, MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$`; any other hash (yescrypt, scrypt, DES, `{SCHEME}`, Django or Werkzeug PBKDF2) never authenticates. A value that is not printable ASCII without leading or trailing space, or a hash whose parameters are out of range (bcrypt cost outside 4–31; Argon2 memory 8 KiB per thread to 256 MiB, time 1–8, threads 1–16), throws `Exception\InvalidCredentialConfigurationException` (HTTP 500, a wiring fault) at construction; its message names the username, never the value. |
+| `Authenticator\ApiKeyAuthenticator` | `__construct(array<string, UserIdentityInterface> $identitiesByKey, string $headerName = 'X-Api-Key')` — every key must pass the [key-material rule](#the-key-material-rule), or `MissingAuthSecretException` at construction; `hash_equals` per candidate. |
+| `Authenticator\BasicAuthenticator` | `__construct(#[\SensitiveParameter] array<string, string> $users, list<string> $roles = [])` — `password_verify()` for hashes, `hash_equals()` for opaque tokens. **Hash detection:** a configured value is a **hash** when it contains `$` anywhere, starts with a `{SCHEME}` prefix (`{SSHA}`, `{CRYPT}`, …) or has the shape of a DES crypt(3) value (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`); anything else is an opaque token, so a token must not contain `$`, start with `{…}` or have that shape. Supported hashes are those `password_hash()` writes plus bcrypt `$2a$`/`$2b$`/`$2x$`, MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$`; any other hash (yescrypt, scrypt, DES, `{SCHEME}`, Django or Werkzeug PBKDF2) never authenticates. A value that is not printable ASCII without leading or trailing space, or a hash whose parameters are out of range (see [Basic hash cost caps](#basic-hash-cost-caps)), throws `Exception\InvalidCredentialConfigurationException` (HTTP 500, a wiring fault) at construction; its message names the username, never the value. |
 | `Jwt\JwtValidator` | `__construct(JwtConfig $config, KeyResolverInterface $keys, JwtParser $parser = new JwtParser())` — allow-list, no `none`, no HS/RS confusion, `exp`/`nbf`/`iat` + leeway, `iss`/`aud`, OIDC `nonce`. |
 | `Jwt\JwtConfig` | `__construct(list<string> $algorithms, string $issuer, string $audience, int $leeway = 0, ClaimMapping $mapping = new ClaimMapping())` — supported: `HS256`, `RS256`. |
-| `Jwt\Key\StaticKeyResolver` | `__construct(#[\SensitiveParameter] array<string, string> $keysByAlgorithm)` — fail-closed boot: an `HS*` secret missing/empty/shorter than `Constant::MIN_SECRET_BYTES` (32) throws `MissingAuthSecretException` at construction (PEM keys for RS/ES are exempt). |
+| `Jwt\Key\StaticKeyResolver` | `__construct(#[\SensitiveParameter] array<string, string> $keysByAlgorithm)` — fail-closed boot: an `HS*` secret that is missing or fails the [key-material rule](#the-key-material-rule) throws `MissingAuthSecretException` at construction (PEM keys for RS/ES are exempt). `resolve()` returns the key as configured, never its decoded bytes. |
 | `Jwt\Key\JwksKeyResolver` | `__construct(string $jwksUri, ClientInterface $http, RequestFactoryInterface $requests, CacheInterface $cache, int $cacheTtl = 3600)` — RS256 only, `kid` selection, JWK→PEM via `JwkConverter`. |
 | `Oauth\OauthClient` | `__construct(OauthConfig $config, ClientInterface $http, RequestFactoryInterface $requests, StreamFactoryInterface $streams)` — auth-code + PKCE S256, client-credentials. |
 | `Oauth\OidcDiscovery` | `.well-known/openid-configuration` → `ProviderMetadata`, PSR-16 cached, issuer pinning (RFC 8414 §3.3). |
 | `Oauth\Preset\ProviderPreset` | `Google` · `Microsoft` · `GitHub` — `metadata()`, `claimMapping()`, `defaultScopes()`. |
 | `Oauth\Pkce` | `generateVerifier(): string` · `challenge(string $verifier): string` (S256 only). |
 | `Oauth\Transaction\OauthTransaction` | `start(string $returnTo = '/'): self` — high-entropy `state`/`nonce`/verifier. |
-| `Oauth\Transaction\OauthTransactionCodec` | Signed short-TTL cookie codec — `encode()`, `decode()` (403 on tamper/expiry). |
+| `Oauth\Transaction\OauthTransactionCodec` | Signed short-TTL cookie codec — `__construct(#[\SensitiveParameter] string $secret, int $ttl = Constant::OAUTH_TRANSACTION_TTL)` (the [key-material rule](#the-key-material-rule), or `MissingAuthSecretException`) · `encode()`, `decode()` (403 on tamper/expiry). |
 | `Client\AuthenticatedClient` | PSR-18 decorator — `__construct(ClientInterface $inner, list<CredentialsProviderInterface> $providers)`. |
 | `Client\AuthenticatedSettlingClient` | The same decorator over a settling client — `__construct(ClientInterface&SettlingClientInterface $inner, list<CredentialsProviderInterface> $providers)`. Every request of a batch gets its credentials, and `sendRequests()`, `settleRequests()` and `promise()` reach the inner client as one batch or promise. Put it under the resilience decorators so credentials are applied again on every attempt. |
 | `Credential\AssertionCredentialsProvider` | `__construct(AssertionSignerInterface $signer, SecurityContextInterface $context, list<string> $allowedHosts, ?string $tenant = null)` — no identity/IP ⇒ no header. |
 | `Credential\BearerCredentialsProvider` / `ApiKeyCredentialsProvider` / `BasicCredentialsProvider` | Static credentials, host-gated, never overwrite. |
 | `Credential\ClientCredentialsProvider` | `__construct(OauthClientInterface $oauth, CacheInterface $cache, list<string> $allowedHosts, ?string $scope = null, string $cacheKey = 'waffle.auth.client_credentials')` — token cached until 30 s before expiry. |
+
+## The key-material rule
+
+*Since `0.1.0-beta8`.* Every key auth is configured with is judged by one rule, utils'
+`Waffle\Commons\Utils\Security\KeyMaterial::isStrong($key, Constant::MIN_SECRET_BYTES)`
+([utils.md](utils.md#keymaterial--the-rule-for-a-configured-secret)):
+
+| Constructor | Key checked |
+|---|---|
+| `Uab\AuthBridgeSigner`, `Uab\AuthBridgeVerifier` | `$secret` |
+| `Jwt\Key\StaticKeyResolver` | each `HS*` key (PEM keys for `RS*` / `ES*` are exempt) |
+| `Authenticator\ApiKeyAuthenticator` | each key of `$identitiesByKey` |
+| `Oauth\Transaction\OauthTransactionCodec` | `$secret` |
+| `WebAuthn\WebAuthnCeremony` | `$decoySecret`, when it is not `null` ([webauthn.md](webauthn.md#registration-ceremony--wafflecommonsauthwebauthnwebauthnceremony)) |
+
+The key is decoded first: entirely hex (even length), then strict canonical base64 or base64url, else its raw
+bytes. The decoded material must hold at least 32 bytes, at least 10 distinct bytes and no repeated 8-byte sequence,
+and neither the key nor its material may contain `changeme` in any letter case. `openssl rand -hex 32` and
+`openssl rand -base64 32` pass; 32 hex characters (16 bytes) do not.
+
+A key that fails throws `MissingAuthSecretException` (HTTP 500, a wiring fault) at construction, so the kernel boot
+stops. Its message states the rule (`KeyMaterial::rule()`) and never the key. The components use the key exactly as
+configured; the decoded bytes are only measured.
+
+> **All-digit API keys read as hex.** A key made only of the digits `0`–`9`, with an even length, is valid hex, so
+> it is decoded before it is measured: 64 digits count as 32 bytes, 40 digits as 20 and fail. Issue API keys as
+> `random_bytes()` output in hex or base64, or give a numeric key at least 64 digits.
+
+## Basic hash cost caps
+
+*Since `0.1.0-beta8`.* `BasicAuthenticator` refuses, at construction, a configured hash whose cost parameters are out
+of range, with `Exception\InvalidCredentialConfigurationException` (HTTP 500; the message names the username, never
+the value). `password_verify()` reuses the cost stored in the hash, so these caps bound the work one login attempt
+can cost:
+
+| Hash | Accepted range |
+|---|---|
+| bcrypt (`$2y$`, `$2a$`, `$2b$`, `$2x$`) | cost 4 to 14 |
+| SHA-256-crypt / SHA-512-crypt (`$5$`, `$6$`) with a `rounds=` segment | a plain decimal number, 1 to 1,000,000 (the default without the segment is 5,000) |
+| Argon2i / Argon2id | memory `m` from 8 KiB per thread to 262,144 KiB (256 MiB), time `t` 1 to 8, threads `p` 1 to 16, each a plain decimal number |
+
+Hashes written by `password_hash()` with its defaults (bcrypt cost 10 or 12, Argon2id `m=65536,t=4,p=1`) are within
+range. Re-hash a credential that is above a cap before the upgrade.
 
 ## Quality gates
 

@@ -13,8 +13,14 @@ The bridge is **protocol-agnostic** and works in both directions:
 
 ## 1. Provide the shared secret (fail-closed)
 
-Every secret-requiring scheme refuses to boot without a ≥ 32-byte secret
-(`MissingAuthSecretException` — RFC-021 §4.2):
+Every secret-requiring scheme refuses to construct with a key that fails the
+[key-material rule](../reference/auth.md#the-key-material-rule) (`MissingAuthSecretException` — RFC-021 §4.2):
+at least 32 bytes once a hex or base64 key is decoded, at least 10 distinct bytes, no repeated 8-byte sequence, no
+`changeme`. Generate the secret, never choose it:
+
+```bash
+openssl rand -hex 32
+```
 
 ```yaml
 # config/app.yaml
@@ -22,6 +28,21 @@ waffle:
   auth:
     secret: '%env(WAFFLE_AUTH_SECRET)%'
 ```
+
+The same rule applies to every key of `ApiKeyAuthenticator`. A key made only of digits, of even length, reads as hex
+and counts half its length in bytes: a numeric API key needs at least 64 digits.
+
+**Derive one key per purpose.** Sign assertions, HS256 tokens and the OAuth transaction cookie each with its own key,
+derived from the shared secret, so a value signed for one purpose never verifies for another:
+
+```php
+$assertionKey = hash_hkdf('sha256', $authSecret, 32, 'waffle-commons/auth/assertion/v1');
+$jwtKey       = hash_hkdf('sha256', $authSecret, 32, 'waffle-commons/auth/jwt-hs256/v1');
+$oauthKey     = hash_hkdf('sha256', $authSecret, 32, 'waffle-commons/auth/oauth-transaction/v1');
+```
+
+The template apps do exactly this (`SecretFactory::authKeys()`), with these labels. Every service of the bridge must
+then derive the same keys: see [§7](#7-make-a-bridge-peer-interoperate).
 
 ## 2. Wire the inbound bridge
 
@@ -40,10 +61,10 @@ $context = new SecurityContext();
 $container->set(SecurityContextInterface::class, $context);
 
 $bridge = new AuthenticationBridge($context, [
-    new AssertionAuthenticator(new AuthBridgeVerifier($authSecret)),   // X-Wfl-Assert-User
+    new AssertionAuthenticator(new AuthBridgeVerifier($assertionKey)), // X-Wfl-Assert-User
     new JwtAuthenticator(new JwtValidator(                              // Authorization: Bearer
         config: new JwtConfig(algorithms: ['HS256'], issuer: $iss, audience: $aud),
-        keys: new StaticKeyResolver(['HS256' => $authSecret]),
+        keys: new StaticKeyResolver(['HS256' => $jwtKey]),
     )),
     new ApiKeyAuthenticator([$apiKey => new UserIdentity(subject: 'svc-demo')]), // X-Api-Key
 ]);
@@ -93,7 +114,7 @@ $oauth = new OauthClient(
 
 // Login route: mint the stateless transaction (state/nonce/PKCE in a signed cookie).
 $tx = OauthTransaction::start(returnTo: '/dashboard');
-$codec = new OauthTransactionCodec($authSecret);                 // → WAFFLE_OAUTH_TX cookie
+$codec = new OauthTransactionCodec($oauthKey);                   // → WAFFLE_OAUTH_TX cookie
 $url = $oauth->createAuthorizationUrl($tx->state, $tx->nonce, Pkce::challenge($tx->codeVerifier));
 
 // Callback route: reopen the cookie, verify state, exchange the code.
@@ -133,12 +154,44 @@ overwrite** a header the caller already set.
 A Waffle app behind a gateway verifies `X-Wfl-Assert-User` with one middleware:
 
 ```php
-$stack->add(middleware: new GatewayAssertionMiddleware(new AuthBridgeVerifier($authSecret), $context));
+$stack->add(middleware: new GatewayAssertionMiddleware(new AuthBridgeVerifier($assertionKey), $context));
 ```
 
 Tampered signature, expired window (> 5 s), or client-IP mismatch ⇒ immediate **403**.
 A non-Waffle monolith needs ~40 lines of plain PHP — see the reference implementation in
 `workspace/docker/legacy/public/router.php`.
+
+## 7. Make a bridge peer interoperate
+
+Sharing `WAFFLE_AUTH_SECRET` is not enough for two services of the bridge to accept each other's assertions and
+tokens when one of them derives per-purpose keys: the template apps never sign with the secret itself. A peer that
+signs or verifies with the raw secret, as a service wired directly on the `waffle-commons/auth` classes with
+`$authSecret` does, rejects what they sign, and they reject its assertions. Choose one of two fixes, on both sides:
+
+- **Derive the same keys on the peer.** `hash_hkdf('sha256', WAFFLE_AUTH_SECRET, 32, $label)`, one label per purpose:
+
+  | Purpose | Label | Input secret |
+  |---|---|---|
+  | `X-Wfl-Assert-User` assertions (and the client-IP hash) | `waffle-commons/auth/assertion/v1` | `WAFFLE_AUTH_SECRET` |
+  | HS256 Bearer JWTs | `waffle-commons/auth/jwt-hs256/v1` | `WAFFLE_AUTH_SECRET` |
+  | OAuth transaction cookie | `waffle-commons/auth/oauth-transaction/v1` | `WAFFLE_AUTH_SECRET` |
+  | CSRF tokens (per application, never shared) | `waffle-commons/csrf/v1` | `APP_SECRET` |
+
+  The output is 32 raw bytes, passed as is to `AuthBridgeSigner` / `AuthBridgeVerifier`, `StaticKeyResolver` or
+  `OauthTransactionCodec`.
+
+- **Or set the same explicit key on both sides.** In the template apps, `WAFFLE_AUTH_ASSERTION_SECRET`,
+  `WAFFLE_AUTH_JWT_SECRET` and `WAFFLE_AUTH_OAUTH_SECRET` (or `waffle.auth.assertion_secret`,
+  `waffle.auth.jwt.secret`, `waffle.auth.oauth.transaction_secret`) replace the derived key of their purpose only.
+  Each follows the key-material rule. In production two equal keys, or an override equal to `WAFFLE_AUTH_SECRET`,
+  refuse the boot.
+
+For a peer that cannot change yet and signs assertions with the raw secret, set `WAFFLE_AUTH_ASSERTION_SECRET` to the
+value of `WAFFLE_AUTH_SECRET` and `waffle.auth.legacy_raw_assertion_key: true` in the template app's
+`config/app.yaml`. The flag is `false` by default, covers the assertion key only and logs a warning at every boot;
+remove it once the peer derives its keys.
+
+Changing a label's version (`…/v1` → `…/v2`) rotates that purpose's key alone, on every service that derives it.
 
 ## See also
 

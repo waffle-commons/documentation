@@ -89,10 +89,28 @@ discovery.
 
 ## Fail-closed bootstrapping
 
-Every secret-requiring scheme refuses to construct when `WAFFLE_AUTH_SECRET` is missing,
-empty, or shorter than 32 bytes, aborting the kernel boot with
-`MissingAuthSecretException`. A misconfigured bridge can never degrade into an
-unauthenticated bypass — the same posture as the CSRF subsystem and the ABAC default.
+Every secret-requiring scheme refuses to construct when its key is missing or fails the
+key-material rule, aborting the kernel boot with `MissingAuthSecretException`. A misconfigured
+bridge can never degrade into an unauthenticated bypass — the same posture as the CSRF subsystem
+and the ABAC default.
+
+The rule is one class, utils' `KeyMaterial`, shared by auth, security's CSRF manager and the
+template apps, so every component judges a key the same way. It measures the key's bytes, not its
+characters: a hex or base64 key is decoded first, because `openssl rand -hex 32` writes 32 bytes as
+64 characters and a 32-character hex string carries only 16. The decoded bytes must then be varied
+(at least 10 distinct values, no repeated 8-byte run) and free of the `changeme` placeholder. A shape
+rule cannot prove randomness, so it targets the shapes a hand-written or example value takes; the
+answer to "is my key strong?" stays "generate it".
+
+## One key per purpose
+
+The shared secret is the root of the bridge's keys, not a key itself. The template apps derive one
+32-byte key per purpose with HKDF-SHA256 — the assertions, the HS256 tokens, the OAuth transaction
+cookie — each under its own versioned label (`waffle-commons/auth/assertion/v1`, …). A value signed
+for one purpose then never verifies for another, and bumping one label's version rotates that key
+alone. The cost is interoperability: every service of the bridge must derive the same keys, or set
+the same explicit per-purpose key; sharing the root is no longer enough. The recipe is in
+[How to Authenticate Requests §7](../how-to/authentication.md#7-make-a-bridge-peer-interoperate).
 
 ## See also
 
