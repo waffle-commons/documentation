@@ -10,6 +10,31 @@ Released in lockstep with the Waffle Commons umbrella tag.
 > Entries begin at `0.1.0-beta6`, when this changelog was introduced; earlier tags
 > (`0.1.0-alpha5` → `0.1.0-beta5`) exist but were not accompanied by release notes here.
 
+## [Unreleased]
+
+### Changed
+- The beta8 behaviour changes are documented as they landed, each page stamped `0.1.0-beta8` and checked against
+  the source: `reference/cache.md` (one JSON value codec, a TTL of zero or less deletes, the DSN-safe factory,
+  `RedisCache::compute()` needs `EVAL`); `reference/telemetry.md` and `reference/pipeline.md` (the 32-byte
+  `MIN_TOKEN_BYTES` floor and its `InvalidMetricsTokenException` / `InvalidProbeTokenException`, proxied scrapers use
+  the token, `TrustedHostMiddleware`'s `allowEmpty` and `UntrustedHostException`, the security-header floor, the
+  readiness deadline), with the telemetry how-to, the Kubernetes how-to and the first-async tutorial (§7);
+  `reference/async.md` and its how-to and explanation (one budget per request across drain rounds, what the Fiber
+  does not isolate); `reference/routing.md`, `reference/aot.md` and `how-to/enable-aot.md` (exact paths, duplicate
+  routes stop the boot, trie format 2, the write-protected compiled container and `waffle.paths.compiled_container`);
+  `reference/console.md` (usage errors exit 64); `reference/security.md`, the CSRF explanation and the rate-limit
+  how-to (the length-prefixed MAC input, IPv6 prefix keys, refusal logging); `reference/serializer.md`
+  (`requireWriteProtected`); `reference/http-client.md` and the resilience how-to (the SSRF guard on by default,
+  `withProxy()`, the counted statuses, `withCircuitGroup()`, numeric IPv4 shorthands refused, the one-day budget
+  cap); `reference/http.md` (the body-error attribute, the upload factory's `$baseDir`); `reference/runtime.md`,
+  `reference/event-dispatcher.md` and `how-to/events.md`, `reference/auth.md` and `reference/webauthn.md`.
+
+### Deprecated
+- The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config
+  `Trait\ParserTrait`, async `InvalidBudgetException::budget()`, routing `RequestTrait`, `Router::$directory` /
+  `$files` and `RouteDiscoverer::discover()`'s container parameter, http-client `Client::CONNECT_TIMEOUT_MS` /
+  `TIMEOUT_MS`, runtime `ProcessAuditRunner::openProcess()`.
+
 ## [0.1.0-beta7] — 2026-11
 
 **Theme: the production surface (NET, OPS, DXP-01, the four new components and the carry-overs) documented as it landed.**
