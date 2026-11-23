@@ -180,6 +180,12 @@ $stack->add(
 );
 ```
 
+The token must be **at least 32 bytes** (`MetricsMiddleware::MIN_TOKEN_BYTES`): a shorter one stops the application at boot with an `InvalidMetricsTokenException`. Generate one:
+
+```bash
+openssl rand -hex 32
+```
+
 Set the variable in the `php` service's `environment:` block in `docker-compose.yml` (process env — the skeleton's `.env` loader deliberately does not mutate the process environment), restart, and scrape from the host:
 
 ```bash

@@ -56,6 +56,8 @@ When APCu is unavailable the wiring falls back to the contract `NullMetricsRegis
 
 `/waffle-metrics` exposes operational internals — memory curves, GC pressure, request rates — so it is treated as a sensitive surface, not a public one. `MetricsMiddleware` is **fail-closed**: a request to the path is answered only when it presents the configured bearer token (compared with `hash_equals()`, so the check is constant-time and timing-safe) **or** originates from an allow-listed `REMOTE_ADDR`. Anything else receives a `404` — not a `401` or `403` — so the endpoint's very existence is never confirmed to an unauthorised caller (the same information-hiding discipline as AXE0 `LEAK-03`). Every other path passes straight through untouched.
 
+Two rules keep each door narrow. The bearer token must be at least 32 bytes (`MetricsMiddleware::MIN_TOKEN_BYTES`), the floor every other secret in the framework enforces: a shorter one stops the boot instead of guarding the endpoint weakly. And the IP allow-list trusts only the TCP peer: behind a reverse proxy or a sidecar, that peer is the proxy for every client, so a request carrying a forwarding header (`Forwarded`, `X-Forwarded-For`, …) is never authorised by its address. A scraper that reaches the application through a proxy authenticates with the token.
+
 The default wiring in the template apps allow-lists only `127.0.0.1` and `::1` with no bearer token, so out of the box the endpoint is reachable from the local host only; granting a remote Prometheus a bearer token is a deliberate, explicit act.
 
 ## Worker safety: the only mutable state is external
@@ -66,6 +68,6 @@ The whole telemetry surface passes the `igor-php` worker-mode audit with zero fi
 - the metrics registry, collectors, exporter, middlewares, and decorators are all `final readonly` with no accumulating field;
 - the *only* cumulative state — the counters — lives in APCu, outside the worker heap, where it both survives across requests (as a counter must) and cannot leak request A's data into request B.
 
-`Coerce`, a tiny type-narrowing helper, exists so the inherently-`mixed` returns of `apcu_fetch()` and `json_decode()` are narrowed with `is_*()` guards rather than cast — keeping the analyzer clean without a single suppression, per the zero-baseline mandate.
+The inherently-`mixed` returns of `apcu_fetch()` and `json_decode()` are narrowed in place, with an `is_*()` check on the value or on its array slot, rather than cast — keeping the analyzer clean without a single suppression, per the zero-baseline mandate. The former `Support\Coerce` helper, whose methods took `mixed`, is deprecated since `0.1.0-beta8` and removed in `1.0.0-RC1`.
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*

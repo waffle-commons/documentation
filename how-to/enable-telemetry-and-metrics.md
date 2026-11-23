@@ -71,6 +71,17 @@ $stack->add(middleware: new MetricsMiddleware(
 new MetricsMiddleware($exporter, $responseFactory, $streamFactory, $bearerToken, []);
 ```
 
+The token must be at least `MetricsMiddleware::MIN_TOKEN_BYTES` (32) bytes: a shorter one, the empty string
+included, throws `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException` when the middleware is built, so
+the application fails at boot. Generate one with `openssl rand -hex 32` and read it from the process environment
+(`getenv('WAFFLE_METRICS_TOKEN') ?: null`).
+
+**Behind a reverse proxy or a sidecar, use the token.** The allow-list compares the TCP peer (`REMOTE_ADDR`), which is
+the proxy for every client. A request that carries a forwarding header (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`,
+`X-Forwarded-Host`, `X-Forwarded-Proto`) is never authorised by its address. A proxy that adds no forwarding header
+still makes every client look like the proxy, so there, configure the token for the scraper and leave the allow-list
+empty.
+
 ## 3. Record request metrics with `TracingMiddleware`
 
 Install `TracingMiddleware` so every request records `waffle_http_requests_total{method,status}` and the `waffle_http_request_duration_seconds` summary — and opens the per-request root span (a no-op until you wire a real tracer in step 5):
@@ -108,7 +119,7 @@ scrape_configs:
   - job_name: 'waffle'
     metrics_path: /waffle-metrics
     authorization:
-      credentials: '<bearer-token>'   # omit if scraping from an allow-listed IP
+      credentials: '<bearer-token>'   # omit only when scraping directly (no proxy) from an allow-listed IP
     static_configs:
       - targets: ['your-app:8080']
 ```
