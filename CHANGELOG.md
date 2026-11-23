@@ -52,6 +52,12 @@ Released in lockstep with the Waffle Commons umbrella tag.
   how-to replays registrations by ceremony id and gains §6, the skeleton demo (`register-start` returns `ceremony_id`,
   `register-finish` reads `X-Wfl-Webauthn-Registration`, login keeps `X-Wfl-Webauthn-Ceremony`, a Redis cache for
   passkeys outside `dev` and `test`, `waffle.auth.webauthn.enabled`); the explanation follows.
+- `reference/configuration-keys.md`, stamped `0.1.0-beta8`, follows the skeleton's `config/app.yaml`: the telemetry
+  access keys (`waffle.telemetry.metrics.*`), `waffle.security.cookie.secure` (required `true` outside `dev` and
+  `test`), the `pre_auth` and `probes` buckets, `redis_prefix` and `ipv6_prefix_length`, the per-purpose bridge key
+  overrides and `waffle.auth.legacy_raw_assertion_key`, `waffle.auth.webauthn.enabled` / `user_verification` /
+  `redis_prefix`, `waffle.paths.root` and `waffle.paths.compiled_container`, the database `statement_timeout_ms`,
+  `keepalives_*` and `tcp_user_timeout_ms`, and the key-material rule on every secret.
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config
