@@ -45,6 +45,13 @@ Released in lockstep with the Waffle Commons umbrella tag.
   `reference/security.md` and the CSRF explanation follow for `CsrfTokenManager`. `how-to/authentication.md` derives
   one key per purpose and gains §7, bridge interop (the HKDF labels, the per-purpose overrides,
   `legacy_raw_assertion_key`); the bridge explanation explains both.
+- WebAuthn: `reference/webauthn.md` documents the sign-count contract of
+  `CredentialRepositoryInterface::updateSignCount()` (monotonic, `0` over `0` the one exception), the construction
+  warning without `SignCountCompareAndSetInterface`, and `WebAuthnCeremony`'s full constructor
+  (`$registrations`, `$decoySecret`), `completeRegistration()` and `WebAuthnRegistrationStoreInterface`; the passkeys
+  how-to replays registrations by ceremony id and gains §6, the skeleton demo (`register-start` returns `ceremony_id`,
+  `register-finish` reads `X-Wfl-Webauthn-Registration`, login keeps `X-Wfl-Webauthn-Ceremony`, a Redis cache for
+  passkeys outside `dev` and `test`, `waffle.auth.webauthn.enabled`); the explanation follows.
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config

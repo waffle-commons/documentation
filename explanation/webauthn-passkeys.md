@@ -22,8 +22,8 @@ WebAuthn has exactly two ceremonies, and the component maps each onto a method p
 
 The defining constraint is FrankenPHP's resident worker: **nothing about a pending ceremony may live in worker memory between requests.** The challenge minted on request N must survive to request N+2 (the browser round-trip) without the worker remembering it. The component enforces this by making the adapter and both ceremony services **stateless**, and pushing the only two pieces of state *out of the contract entirely*:
 
-1. **The challenge store.** The challenge a ceremony mints travels back inside the issued options (`RegistrationOptionsInterface::challenge()` / `AssertionOptionsInterface::challenge()`, base64url). The application persists it against an opaque ceremony id — in a cache, a session row, Redis, wherever — and replays the *same options object* to the verifier. The inbound `WebAuthnAuthenticator` reaches this through the app-provided `WebAuthnChallengeStoreInterface`, whose `take()` is single-use by contract.
-2. **The credential store.** Enrolled passkeys live in the app's `CredentialRepositoryInterface` implementation — a database, Redis, anything. The contract's own docblock calls this out as *"the ONLY stateful part of the WebAuthn surface,"* and it lives in application storage, never in the worker.
+1. **The challenge store.** The challenge a ceremony mints travels back inside the issued options (`RegistrationOptionsInterface::challenge()` / `AssertionOptionsInterface::challenge()`, base64url). The application persists it against an opaque ceremony id — in a cache, a session row, Redis, wherever — and replays the *same options object* to the verifier. The inbound `WebAuthnAuthenticator` reaches the login options through the app-provided `WebAuthnChallengeStoreInterface`, and `WebAuthnCeremony::completeRegistration()` the registration options through its twin, `WebAuthnRegistrationStoreInterface`; both `take()` methods are single-use by contract. The options never round-trip through the browser: they carry the challenge and the user handle the new credential belongs to, and only the server may choose those.
+2. **The credential store.** Enrolled passkeys live in the app's `CredentialRepositoryInterface` implementation — a database, Redis, anything. The contract's own docblock calls this out as *"the ONLY stateful part of the WebAuthn surface,"* and it lives in application storage, never in the worker. Its signature counter only moves forward (a counter-less authenticator's `0` over a stored `0` is the one exception), and because a read-then-write cannot see two concurrent assertions, a repository that can do an atomic compare-and-set offers it through `SignCountCompareAndSetInterface`; the authenticator then rejects the assertion that loses the race.
 
 The result is that the adapter builds its serializer and both ceremony validators **once at construction** from the relying-party configuration and reuses them read-only across every request. The component passes the `igor-php` worker-mode audit because there is no per-request state for a worker loop to leak.
 
@@ -54,7 +54,7 @@ WebAuthn is not a side door — it is one more **inbound scheme** under RFC-021.
 
 The adapter wires the library for **`none` attestation statements** (`NoneAttestationStatementSupport`) and the two passkey algorithms that matter: **ES256** (COSE `-7`, ECDSA P-256/SHA-256 — the mandatory-to-implement passkey algorithm) and **RS256** (COSE `-257`). Attestation conveyance is requested as `none` — the framework does not collect device-identifying attestation for a self-hosted relying party, which keeps registration private and avoids a metadata-service dependency. The user handle is treated as the app's opaque, stable surrogate (matching `WebAuthnUserInterface::id()`), carried verbatim so it stays equal to the value a repository keys on — never raw authenticator bytes, never PII (WebAuthn §4 caps it at 64 bytes, and the library rejects an over-long handle when the options are built).
 
-In short: the framework supplies a typed, stateless, fail-closed shell; the audited library supplies the cryptography; and the application supplies the two stores. Each owns exactly the thing it is best placed to own.
+In short: the framework supplies a typed, stateless, fail-closed shell; the audited library supplies the cryptography; and the application supplies the stores. Each owns exactly the thing it is best placed to own.
 
 ## See also
 
@@ -63,4 +63,4 @@ In short: the framework supplies a typed, stateless, fail-closed shell; the audi
 - [The Universal Authentication Bridge](authentication-universal-bridge.md) — the inbound-scheme model WebAuthn plugs into
 - RFC-021 (monorepo `project_system/RFCs/`) — normative specification
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*

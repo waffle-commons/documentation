@@ -1,6 +1,6 @@
 # WebAuthn / Passkeys Reference (`waffle-commons/auth`)
 
-> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *The WebAuthn / passkey surface (AUTH-01 / AXE6) under RFC-021; an atomic signature counter.*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *The WebAuthn / passkey surface (AUTH-01 / AXE6) under RFC-021; an atomic signature counter, server-held registration options, a decoy for unknown handles.*
 > **Requires:** PHP 8.5+, `ext-openssl`, `web-auth/webauthn-lib ^5.3`, `symfony/serializer ^8.1`, `symfony/uid ^8.1`. Depends only on `waffle-commons/contracts`.
 
 The WebAuthn surface is the passkey scheme of the Universal Authentication Bridge. The cryptographic core sits behind a single contract (`Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnVerifierInterface`) and one concrete adapter (`Waffle\Commons\Auth\WebAuthn\WebAuthnLibAdapter`) — the **only** class that imports `web-auth/webauthn-lib`. Everything else (the ceremony service, the inbound authenticator, the option/credential DTOs) speaks the contract. The component is stateless across FrankenPHP worker requests; the only stateful pieces — the challenge store and the credential repository — are interfaces the integrating app provides.
@@ -19,6 +19,19 @@ For the architectural reasoning (why one wrapper, the stateless split, configura
 | `CredentialRepositoryInterface` | `findByCredentialId(string $credentialId): ?RegisteredCredentialInterface` · `findByUserHandle(string $userHandle): list<RegisteredCredentialInterface>` · `save(RegisteredCredentialInterface $credential): void` · `updateSignCount(string $credentialId, int $signCount): void` |
 
 `RegistrationOptionsInterface` and `AssertionOptionsInterface` map to the WebAuthn `PublicKeyCredentialCreationOptions` / `PublicKeyCredentialRequestOptions`; `RegisteredCredentialInterface` maps to a `PublicKeyCredentialSource`; `WebAuthnUserInterface` maps to a `PublicKeyCredentialUserEntity`. `CredentialRepositoryInterface` is the persistence boundary — **the only stateful part of the contract surface**, implemented by the app and injected into the ceremony and authenticator; it lives in application storage (database, Redis, …), never in worker memory.
+
+### The sign-count contract
+
+`updateSignCount(string $credentialId, int $signCount): void` advances the stored signature counter after a verified
+assertion, and is a no-op for an unknown credential id. The counter only moves forward: an implementation must never
+store a `$signCount` lower than or equal to the value already stored, with one exception. An authenticator without a
+counter reports `0` on every assertion; while the stored value is also `0`, the verifier skips the monotonic check and
+passes `0`, which leaves the stored `0` in place. A `0` over a non-zero stored value is never valid.
+
+A read-then-write cannot hold that rule when two assertions for the same credential run concurrently, as a cloned
+authenticator would. A repository that can offer an atomic compare-and-set implements auth's
+`Waffle\Commons\Auth\WebAuthn\SignCountCompareAndSetInterface` as well, and `WebAuthnAuthenticator` uses it
+instead of `updateSignCount()` ([below](#inbound-authenticator--wafflecommonsauthwebauthnwebauthnauthenticator)).
 
 ## Cryptographic core — `Waffle\Commons\Auth\WebAuthn\WebAuthnLibAdapter`
 
@@ -43,7 +56,7 @@ public function verifyAssertion(AssertionOptionsInterface $options, string $clie
 - **Attestation.** Conveyance is requested as `none`; the support manager registers `NoneAttestationStatementSupport`. The relying party does not collect device-identifying attestation.
 - **User verification.** Accepts only `'preferred'` or `'required'` (the `AuthenticatorSelectionCriteria` constants). The value is **validated at construction** — an unsupported value throws `WebAuthnException` (fail-closed, never a silent widening of UV). The requirement is carried on **both** ceremonies: the registration `authenticatorSelection` and the assertion options, so the library's `CheckUserVerification` step can reject a UV-less response at enrolment *or* login.
 - **Exclude / allow lists.** `createRegistrationOptions()` builds `excludeCredentials` from `$existing` (prevents double-registration on one authenticator); `createAssertionOptions()` builds `allowCredentials` from `$allowed` (an empty list enables a usernameless/discoverable login).
-- **Counter return.** `verifyAssertion()` returns the new signature counter (`int`) the caller persists via `CredentialRepositoryInterface::updateSignCount()`; a non-monotonic counter is rejected by the library as a cloned authenticator.
+- **Counter return.** `verifyAssertion()` returns the new signature counter (`int`) the caller persists (see [the sign-count contract](#the-sign-count-contract)); a non-monotonic counter is rejected by the library as a cloned authenticator.
 - **base64url discipline.** Every binary field is carried as base64url (via [`Base64Url`](#wafflecommonsauthcodecbase64url)); a stored field that does not strict-decode raises `WebAuthnException`.
 
 `createRegistrationOptions()` / `createAssertionOptions()` wrap any server-side build/serialize failure as `WebAuthnException`. `verifyRegistration()` wraps any verification failure as `InvalidWebAuthnRegistrationException` (the credential is never enrolled); `verifyAssertion()` wraps any failure as `InvalidWebAuthnAssertionException`.
@@ -53,17 +66,52 @@ public function verifyAssertion(AssertionOptionsInterface $options, string $clie
 `final readonly` service that bookends the **enrolment** ceremony, separate from the inbound authenticator.
 
 ```php
+/**
+ * @throws MissingAuthSecretException A decoy secret that fails the key-material rule (fail-closed boot).
+ */
 public function __construct(
-    WebAuthnVerifierInterface $verifier,
-    CredentialRepositoryInterface $credentials,
+    private WebAuthnVerifierInterface $verifier,
+    private CredentialRepositoryInterface $credentials,
+    private ?WebAuthnRegistrationStoreInterface $registrations = null,
+    #[\SensitiveParameter]
+    private ?string $decoySecret = null,
 );
 
-public function startRegistration(WebAuthnUserInterface $user): RegistrationOptionsInterface;          // excludes the user's already-enrolled credentials
+public function startRegistration(WebAuthnUserInterface $user): RegistrationOptionsInterface;              // excludes the user's already-enrolled credentials
+public function completeRegistration(string $ceremonyId, string $clientResponseJson): RegisteredCredentialInterface; // replays the server-held options, then as finishRegistration()
 public function finishRegistration(RegistrationOptionsInterface $options, string $clientResponseJson): RegisteredCredentialInterface; // verifies, then save()s
-public function startAuthentication(string $userHandle): AssertionOptionsInterface;                    // login options scoped to the user's passkeys (empty handle ⇒ discoverable login)
+public function startAuthentication(string $userHandle): AssertionOptionsInterface;                        // login options scoped to the user's passkeys (empty handle ⇒ discoverable login)
 ```
 
-`startRegistration()` looks up the user's enrolled passkeys (`findByUserHandle()`) and passes them as the exclude list. `finishRegistration()` verifies the attestation response and, on success, persists the credential through the injected repository — the verifier never stores anything. `finishRegistration()` throws `InvalidWebAuthnRegistrationExceptionInterface` on a failed attestation (nothing is persisted).
+- `startRegistration()` looks up the user's enrolled passkeys (`findByUserHandle()`) and passes them as the exclude
+  list. Persist the returned options server-side against an opaque, random ceremony id.
+- `completeRegistration()` is the preferred finish (*since `0.1.0-beta8`*): it takes the options for `$ceremonyId`
+  from the injected `WebAuthnRegistrationStoreInterface` (single use) and verifies against them, so the client never
+  supplies the options it is verified against. An empty, unknown, consumed or expired id throws
+  `InvalidWebAuthnRegistrationException` (400); no registration store configured throws `WebAuthnException` (a
+  wiring fault).
+- `finishRegistration()` verifies the attestation response against the `$options` given, which MUST be the exact
+  options the server issued and kept, and on success persists the credential through the injected repository — the
+  verifier never stores anything. A failed attestation, or a credential id that is already registered (to anyone),
+  throws `InvalidWebAuthnRegistrationExceptionInterface` and persists nothing.
+- `startAuthentication()` lists the user's credential ids, so the handle must be an opaque surrogate or come from an
+  authenticated context, never a username an anonymous caller types. With `$decoySecret` set, an unknown non-empty
+  handle gets one deterministic decoy descriptor (an HMAC-SHA256 of the handle under the secret, cut to 32 bytes,
+  never persisted) instead of an empty list, so the answer does not tell enrolled and unknown handles apart.
+  `$decoySecret` follows the [key-material rule](auth.md#the-key-material-rule).
+
+### `Waffle\Commons\Auth\WebAuthn\WebAuthnRegistrationStoreInterface`
+
+The registration twin of the [challenge store](#challenge-store--wafflecommonsauthwebauthnwebauthnchallengestoreinterface),
+app-provided:
+
+```php
+/** The options issued for the pending enrolment ceremony, or null when unknown, already consumed, or expired. */
+public function take(string $ceremonyId): ?RegistrationOptionsInterface;
+```
+
+An implementation returns the options at most once and expires them no later than the options' own `timeout` (five
+minutes is a sensible ceiling).
 
 ## Inbound authenticator — `Waffle\Commons\Auth\WebAuthn\WebAuthnAuthenticator`
 
@@ -97,12 +145,14 @@ interface SignCountCompareAndSetInterface
 Implement it with a single conditional write (`UPDATE … SET sign_count = :new WHERE id = :id AND sign_count =
 :expected`, or a Redis script). When it returns `false` — the counter changed during verification, as when two
 assertions from a cloned authenticator race — `authenticate()` throws `InvalidWebAuthnAssertionException` (401).
-A repository without it falls back to `updateSignCount()`, a plain write that cannot see such a race; the optional
-PSR-3 `$logger` is told so once, with a warning at construction (per worker boot, never per request). Production
-repositories should implement the interface.
+The expected value is the counter of the credential as it was read before verification. A repository without the
+interface falls back to `updateSignCount()`, a plain write that cannot see such a race; the optional PSR-3 `$logger`
+receives a warning at construction (`… does not implement SignCountCompareAndSetInterface: the signature counter is
+a plain write, so concurrent assertions from a cloned authenticator are not detected.`, with the repository class in
+its context), once per worker boot, never per request. Production repositories should implement the interface.
 
 - `supports()` is a pure presence check on `X-Wfl-Webauthn-Ceremony` (the header naming the pending login ceremony). This is what lets the bridge's *first-match-wins* chain route a passkey login to this scheme.
-- `authenticate()` reads the ceremony id from the header, takes the issued options from the challenge store, narrows the PSR-7 body's `id` field with `is_string()` (the untyped wire boundary), looks up the stored credential, delegates the crypto to `verifyAssertion()`, advances the stored counter via `updateSignCount()`, and returns a `Waffle\Commons\Auth\Identity\UserIdentity` keyed on the credential's `userHandle()`.
+- `authenticate()` reads the ceremony id from the header, takes the issued options from the challenge store, narrows the PSR-7 body's `id` field with `is_string()` (the untyped wire boundary), looks up the stored credential, delegates the crypto to `verifyAssertion()`, advances the stored counter (compare-and-set when offered, else `updateSignCount()`), and returns a `Waffle\Commons\Auth\Identity\UserIdentity` keyed on the credential's `userHandle()`.
 - **Fail-closed:** a missing/unknown ceremony id, a missing/unknown credential, malformed JSON, a missing credential id, or any verification failure throws `InvalidWebAuthnAssertionException` (HTTP 401) — which is an `AuthenticationExceptionInterface`, so the bridge renders it as a fail-closed 401 with no scheme fallback.
 
 ## Challenge store — `Waffle\Commons\Auth\WebAuthn\WebAuthnChallengeStoreInterface`
@@ -174,7 +224,7 @@ public static function decode(string $json): array; // array<string, mixed>; thr
 
 ### `Waffle\Commons\Auth\Codec\Base64Url`
 
-Shared with the bridge (assertion, JWT, OAuth wire formats) — `final readonly`, pure functions, unpadded base64url (RFC 4648 §5).
+Shared with the bridge (assertion, JWT, OAuth wire formats) — `final readonly`, pure functions, unpadded base64url (RFC 4648 §5). It delegates to utils' `Waffle\Commons\Utils\Codec\Base64Url` ([utils.md](utils.md#base64url--unpadded-base64url)), the one copy the security paths share.
 
 ```php
 public static function encode(string $binary): string;
@@ -188,11 +238,11 @@ All sit under the bridge's exception tree, so a `catch (AuthExceptionInterface)`
 | Concrete (`Waffle\Commons\Auth\WebAuthn\Exception`) | Contract (`Waffle\Commons\Contracts\Auth\WebAuthn\Exception`) | When |
 |---|---|---|
 | `WebAuthnException` (`class`, extends `AuthException`) | `WebAuthnExceptionInterface` (extends `AuthExceptionInterface`) | Base passkey failure — unsupported UV value at construction, a server-side build/serialize failure, corrupt stored base64url, or a non-decodable options JSON. |
-| `InvalidWebAuthnRegistrationException` (`final`, HTTP **400**) | `InvalidWebAuthnRegistrationExceptionInterface` (extends `WebAuthnExceptionInterface`) | Attestation (registration) verification failed: wrong challenge/origin, bad signature, or unsupported attestation format. The credential is never enrolled. |
+| `InvalidWebAuthnRegistrationException` (`final`, HTTP **400**) | `InvalidWebAuthnRegistrationExceptionInterface` (extends `WebAuthnExceptionInterface`) | Attestation (registration) verification failed: wrong challenge/origin, bad signature, or unsupported attestation format; an unknown, consumed or expired registration ceremony; a credential id already registered. The credential is never enrolled. |
 | `InvalidWebAuthnAssertionException` (`final`, HTTP **401**) | `InvalidWebAuthnAssertionExceptionInterface` (extends `WebAuthnExceptionInterface` **and** `AuthenticationExceptionInterface`) | Assertion (login) verification failed: wrong challenge/origin, bad signature, unknown credential, or a non-monotonic signature counter (cloned authenticator). Rendered as a fail-closed 401 by the bridge. |
 
 ## Worker-safety contract
 
-The adapter, ceremony service, inbound authenticator, option DTOs, value objects, and codecs are stateless / immutable — the WebAuthn surface adds zero per-request worker state. The only stateful collaborators are the app-provided `CredentialRepositoryInterface` and `WebAuthnChallengeStoreInterface`, which live in application storage, never in the worker. The component passes the `igor-php` worker-mode audit with zero findings.
+The adapter, ceremony service, inbound authenticator, option DTOs, value objects, and codecs are stateless / immutable — the WebAuthn surface adds zero per-request worker state. The only stateful collaborators are the app-provided `CredentialRepositoryInterface`, `WebAuthnChallengeStoreInterface` and `WebAuthnRegistrationStoreInterface`, which live in application storage, never in the worker. The component passes the `igor-php` worker-mode audit with zero findings.
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*
