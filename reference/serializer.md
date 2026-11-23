@@ -1,6 +1,6 @@
 # Serializer Reference (`waffle-commons/serializer`)
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *Compiled DTO serialization and JSON content negotiation (API-02, RFC-016)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Compiled DTO serialization and JSON content negotiation (API-02, RFC-016)*
 > **Requires:** PHP 8.5+, `psr/http-server-middleware`, `psr/log`. Depends only on `waffle-commons/contracts`,
 > `waffle-commons/utils` (the DTO-shape reader it shares with the [OpenAPI generator](openapi.md)) and the PSR interfaces.
 > Task guide: [How to Serialize DTOs](../how-to/serialize-dtos.md).
@@ -88,11 +88,16 @@ final readonly class Serializer implements DtoSerializerInterface
 
     public function supports(string $class): bool;
     public function normalize(object $dto): array;
-    public function denormalize(array $data, string $class): object;
+    public function denormalize(#[\SensitiveParameter] array $data, string $class): object;
     public function serialize(object $dto): string;
-    public function deserialize(string $json, string $class): object;
+    public function deserialize(#[\SensitiveParameter] string $json, string $class): object;
 }
 ```
+
+The incoming payload is a `#[\SensitiveParameter]` on every decoding entry point (`Serializer::denormalize()` and
+`deserialize()`, `JsonCodec::decodeObject()`, `DtoNormalizerInterface::denormalize()`), so a stack trace never carries
+a request body and the passwords or tokens it may hold (*since `0.1.0-beta8`*). The contracts interface keeps its
+plain signature; the attribute sits on the implementations.
 
 The `new` expressions in parameter defaults are PHP 8.1+ initializers; the class itself is `final readonly`, so every
 promoted property is immutable.
@@ -147,7 +152,7 @@ interface DtoNormalizerInterface
     public function normalize(object $dto): array;
 
     /** @param string $path Where `$data` sits in the payload, for error messages. */
-    public function denormalize(array $data, string $path = ''): object;
+    public function denormalize(#[\SensitiveParameter] array $data, string $path = ''): object;
 }
 ```
 
@@ -182,6 +187,7 @@ final readonly class CompiledNormalizerLoader
 {
     public const string ENV_FLAG = 'WAFFLE_AOT';
     public const string DEFAULT_DIRECTORY = 'var/cache/serializer';
+    public const int MAX_MANIFEST_BYTES = 1_048_576;   // the largest manifest the loader reads
     public const string REBUILD_COMMAND = 'bin/waffle serializer:compile';
 
     public function __construct(
@@ -190,6 +196,7 @@ final readonly class CompiledNormalizerLoader
         private string $index = NormalizerCompiler::DEFAULT_INDEX,
         private LoggerInterface $logger = new NullLogger(),
         private NormalizerProviderInterface $interpreted = new ShapeNormalizerProvider(),
+        private bool $requireWriteProtected = false,
     ) {}
 
     public function load(): NormalizerProviderInterface;
@@ -203,6 +210,13 @@ rebuilt. The manifest is a checksum list in the same directory, not a signature:
 rewrite it too. So compile at build time into a directory the running workers cannot write, and point the loader at
 it; the default `var/cache/serializer` is writable by the workers in the skeleton's production image, so override
 `--output` there. The command creates a missing directory with mode 0755; it leaves an existing one as it is.
+
+`requireWriteProtected` (*since `0.1.0-beta8`*, off by default) makes the loader enforce that rule: a build that the
+running process can write (the directory, the manifest or a listed file), or that is group- or world-writable, is
+refused with a log line, and the interpreted provider serves instead. Turn it on outside development
+(`requireWriteProtected: !in_array($env, ['dev', 'test'], true)`, as the kernel does for the compiled container), with the build compiled at image build into a directory the worker user cannot write; a worker
+running as root can write every file, so it never loads a protected build. A manifest larger than
+`MAX_MANIFEST_BYTES` is not read, and the build is not loaded.
 
 `CompiledNormalizerLoader::load()` returns the compiled index when `WAFFLE_AOT=1` and the generated files load, backed
 by the interpreted provider for any DTO the build did not cover (`FallbackNormalizerProvider`). Otherwise — the flag
