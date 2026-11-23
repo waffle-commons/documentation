@@ -1,6 +1,6 @@
 # HTTP Reference (`waffle-commons/http`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; New: `UploadedFile::moveTo()` path-traversal guard (SEC-05); opt-in stream tracing (DIAG-03)
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; `UploadedFile::moveTo()` path-traversal guard (SEC-05); opt-in stream tracing (DIAG-03); the body-error attribute
 > **PSR Compliance:** PSR-7 (HTTP Messages), PSR-17 (HTTP Factories)
 
 Strict, immutable PSR-7/17 implementation tuned for FrankenPHP worker mode. No singletons, no superglobal touching outside the explicit `GlobalsFactory`. The `ResponseEmitter` reads response bodies in 8 KiB chunks to keep large payload streaming memory-bounded.
@@ -27,6 +27,25 @@ Strict, immutable PSR-7/17 implementation tuned for FrankenPHP worker mode. No s
 | `Waffle\Commons\Http\Factory\StreamFactory` | `createStream()`, `createStreamFromFile()`, `createStreamFromResource()` |
 | `Waffle\Commons\Http\Factory\UriFactory` | `createUri()` |
 | `Waffle\Commons\Http\Factory\UploadedFileFactory` | `createUploadedFile()` |
+
+```php
+final class UploadedFileFactory implements UploadedFileFactoryInterface
+{
+    /**
+     * @param string|null $baseDir The upload root: an existing directory every `moveTo()`
+     *        destination of the files this factory creates must resolve inside.
+     */
+    public function __construct(
+        private readonly ?string $baseDir = null,
+    ) {}
+}
+```
+
+The factory forwards `$baseDir` to every `UploadedFile` it creates, so its `moveTo()` targets are contained as
+described below; without it only `Assert::safePath()` screens the target, so a caller with an upload root should
+always pass it. A file PHP received as an upload is *moved* by `moveTo()`. Any other stream, including one that
+names a file on disk, is *copied*: `moveTo()` writes its content to the destination and leaves the source in place,
+so the caller deletes the source file when it no longer needs it.
 
 ## Secure file uploads (SEC-05)
 
@@ -63,6 +82,9 @@ use Waffle\Commons\Contracts\Http\GlobalsFactoryInterface;
 
 class GlobalsFactory implements GlobalsFactoryInterface
 {
+    public const string BODY_ERROR_ATTRIBUTE = 'waffle.body_error';
+    public const string BODY_ERROR_MALFORMED_JSON = 'malformed_json';
+
     /**
      * @param (callable(): StreamInterface)|null $bodyStreamFactory
      */
@@ -79,6 +101,28 @@ class GlobalsFactory implements GlobalsFactoryInterface
 ```
 
 `createFromGlobals()` reads `$_SERVER`, `$_GET`, `$_POST`, `$_COOKIE`, `$_FILES`, and `php://input` (the body factory is injectable for tests). The result is a fully populated `Waffle\Commons\Http\ServerRequest`. The `$_FILES` tree is normalised by `UploadedFilesNormalizer`, header and URI reconstruction are delegated to `ServerRequestHeadersMapper` / `ServerRequestUriMapper` (all default to fresh instances). `$uploadBaseDir` seeds the default normaliser so every constructed `UploadedFile` enforces `moveTo()` containment; it is ignored when an explicit normalizer is supplied.
+
+**A body that does not parse** (*since `0.1.0-beta8`*). When a JSON body is not valid JSON, the parsed body stays
+`null`, as for an empty body, and the request carries the attribute `GlobalsFactory::BODY_ERROR_ATTRIBUTE`
+(`waffle.body_error`) set to `GlobalsFactory::BODY_ERROR_MALFORMED_JSON` (`malformed_json`). The attribute is
+absent when the body parsed or was empty, so a `null` parsed body without it still means "no body content"
+(PSR-7). The factory runs before the PSR-15 pipeline, so it reports instead of throwing; nothing in the framework
+reads the attribute yet, so a controller or middleware that needs a body answers `400` itself when it is set:
+
+```php
+if ($request->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE) !== null) {
+    throw new \InvalidArgumentException('The request body is not valid JSON.'); // rendered as a 400
+}
+```
+
+**Methods** (*since `0.1.0-beta8`*). `Request` and `ServerRequest` refuse a method that is not an RFC 9110 token
+with `\InvalidArgumentException`.
+
+**Subclassing messages** (*since `0.1.0-beta8`*). `Abstract\AbstractMessage` keeps its headers, body and protocol
+version in `readonly` fields set by a new protected constructor,
+`protected function __construct(array $headers, StreamInterface $body, string $protocolVersion = '1.1')`, and its withers copy with PHP 8.5's
+`clone($this, [...])`. A third-party subclass must call `parent::__construct()`. `Abstract\AbstractRequest`, the
+request line `Request` and `ServerRequest` share, is `@internal`.
 
 > **Security note.** `GlobalsFactory` does **not** enforce trusted hosts. Host-header anti-poisoning is the job of `Waffle\Commons\Pipeline\Middleware\TrustedHostMiddleware`, which runs between `ErrorHandlerMiddleware` and `CoreRoutingMiddleware`.
 
