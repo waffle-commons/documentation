@@ -42,11 +42,17 @@ class WelcomeEmailListener
 
 ### Using Attribute on a Class
 
-If you put the attribute on the class, Waffle will look for the first public method (excluding `__construct`) to use as the handler. You must specify the event class in the attribute.
+If you put the attribute on the class, the listener provider picks the handler in this order:
+
+1. the method the attribute names (`method: 'handle'`);
+2. else `__invoke()`;
+3. else the class's only public instance method (magic `__*` methods do not count).
+
+The handler must be a public instance method. The event is the attribute's `event`, else the class or interface the handler's first parameter is typed with.
 
 ```php
-#[AsEventListener(event: UserRegisteredEvent::class)]
-class LoggerListener
+#[AsEventListener(event: UserRegisteredEvent::class, method: 'handle')]
+final class LoggerListener
 {
     public function handle(UserRegisteredEvent $event): void
     {
@@ -54,6 +60,8 @@ class LoggerListener
     }
 }
 ```
+
+Since `0.1.0-beta8`, `ListenerProvider::register()` throws `Waffle\Commons\EventDispatcher\Exception\InvalidListenerException` (a `\LogicException`) for an attribute it cannot resolve, instead of skipping it: a named method the class does not declare, or one that is not a public instance method; a class-level attribute without `method` or `__invoke()` on a class with zero or several public methods; or no `event` and a first parameter that is missing, builtin, a union or an intersection. Registration runs at boot, so such a listener stops the boot with a message naming it.
 
 ## Dispatching an Event
 

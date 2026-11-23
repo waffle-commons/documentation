@@ -1,6 +1,6 @@
 # Event Dispatcher Reference (`waffle-commons/event-dispatcher`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *No behavioural changes since Beta-1*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *An unresolvable listener attribute stops the boot*
 > **PSR Compliance:** PSR-14 (`Psr\EventDispatcher\EventDispatcherInterface`, `ListenerProviderInterface`, `StoppableEventInterface`)
 
 Minimal, strict PSR-14 dispatcher and listener provider. No magic, no auto-wiring — listeners are registered explicitly or discovered via the `#[AsEventListener]` attribute by the kernel factory.
@@ -47,14 +47,18 @@ final readonly class AsEventListener
     public function __construct(
         public ?string $event = null,
         public int     $priority = 0,
+        public ?string $method = null,
     );
 }
 ```
 
 | Parameter | Meaning |
 | :--- | :--- |
-| `event` | FQCN of the event the listener responds to. `null` lets the listener declare via its method signature instead (`__invoke(MyEvent $event)`). |
+| `event` | FQCN of the event the listener responds to. `null` lets the listener declare via its method signature instead (`__invoke(MyEvent $event)`): the handler's first parameter must name one event class or interface. |
 | `priority` | Higher runs first (descending sort). Default `0`. |
+| `method` | Class-level attribute only: the handler method. Without it, the handler is `__invoke()`, else the class's only public instance method. |
+
+`ListenerProvider::register(object $listener)` throws `Waffle\Commons\EventDispatcher\Exception\InvalidListenerException` (a `\LogicException`) when an attribute resolves to no single handler or event type (*since `0.1.0-beta8`*; such an attribute was skipped before). `EventDispatcher::dispatch()` throws it too when the provider yields a value that is not callable. See [How to: Use Events](../how-to/events.md#using-attribute-on-a-class).
 
 ## Discovery (auto-registration)
 
