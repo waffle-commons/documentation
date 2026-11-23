@@ -1,6 +1,6 @@
 # Runtime Reference (`waffle-commons/runtime`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Adds the dev-only orphaned-connection tracer (DIAG-03)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Adds the dev-only orphaned-connection tracer (DIAG-03); `openProcess()` deprecated*
 
 The application runner. `WaffleRuntime` owns the request loop under FrankenPHP worker mode and falls back to a single-shot execution outside it — under another SAPI, or FrankenPHP in classic mode.
 
@@ -186,9 +186,33 @@ readonly class ProcessAuditRunner implements AuditRunnerInterface
     public const int READ_CHUNK = 8192;          // typed class constants
     public const int SELECT_TIMEOUT_US = 200_000;
     public const int EXIT_CANNOT_EXECUTE = 127;
-    // run(): proc_open + non-blocking stream_select line streaming
+    public const int EXIT_TIMED_OUT = 124;
+    public const int DEFAULT_TIMEOUT_SECONDS = 900;
+
+    /** @throws ValidationException When $timeoutSeconds is below 1. */
+    public function __construct(
+        private int $timeoutSeconds = self::DEFAULT_TIMEOUT_SECONDS,
+    ) {}
+
+    // run(): startProcess() (proc_open) + non-blocking stream_select line streaming, stopped at the deadline
+
+    /** Spawns the child; null, with every opened resource released, when it or a pipe cannot be opened. */
+    protected function startProcess(array $command, string $workingDirectory): ?AuditProcess;
+
+    /** @return array<int, array{0: string, 1: string}> The child's stdio descriptors. */
+    protected function descriptors(): array;
+
+    /** @deprecated since 0.1.0-beta8, removed in 1.0.0-RC1: override startProcess() instead. */
+    protected function openProcess(array $command, array $descriptors, array &$pipes, string $workingDirectory);
 }
 ```
+
+The class is not `final` only so tests can override its two seams, `startProcess()` and `descriptors()`.
+`openProcess()` is **deprecated since `0.1.0-beta8`** and removed in `1.0.0-RC1`: PHP cannot declare its
+`resource|false` return type, and the runner no longer calls it — `startProcess()` calls `proc_open()` itself
+and returns a typed `AuditProcess`. A subclass that overrides `openProcess()` is therefore no longer consulted;
+override `startProcess()` instead. A run that outlives `$timeoutSeconds` is stopped and reports
+`EXIT_TIMED_OUT` (`124`).
 
 The argv is modelled by a hooked value object showcasing the PHP 8.5 baseline — a typed
 class constant, a validating `set` property hook (throws a domain `ValidationException`),
