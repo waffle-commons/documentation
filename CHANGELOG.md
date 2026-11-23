@@ -28,6 +28,12 @@ Released in lockstep with the Waffle Commons umbrella tag.
   `withProxy()`, the counted statuses, `withCircuitGroup()`, numeric IPv4 shorthands refused, the one-day budget
   cap); `reference/http.md` (the body-error attribute, the upload factory's `$baseDir`); `reference/runtime.md`,
   `reference/event-dispatcher.md` and `how-to/events.md`, `reference/auth.md` and `reference/webauthn.md`.
+- Probes and metrics access, second pass: the template apps grant `/waffle-metrics` and the detailed `/readyz` report
+  to nobody by default (`waffle.telemetry.metrics.token` / `METRICS_TOKEN` under the key-material rule, or an exact
+  `allowed_ips` address), and mount the `/readyz` rate-limit bucket directly ahead of `ProbeMiddleware`; the
+  middleware's own check stays a 32-byte length floor. `reference/pipeline.md`, `reference/telemetry.md`,
+  `how-to/run-on-kubernetes.md`, `how-to/enable-telemetry-and-metrics.md`, the observability explanation and the
+  first-async tutorial (§5–§7) follow.
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config

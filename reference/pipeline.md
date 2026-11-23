@@ -173,9 +173,18 @@ final readonly class ProbeMiddleware implements MiddlewareInterface
   `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Host`, `X-Forwarded-Proto`) never gets the detailed report by its
   `REMOTE_ADDR`; it needs the token. A proxy that adds no forwarding header still makes every client look like the
   proxy: there, configure the token and leave `allowedIps` empty.
+- **The floor is a length.** The constructor checks only `strlen()` against `MIN_TOKEN_BYTES`; it does not apply
+  utils' key-material rule (`Waffle\Commons\Utils\Security\KeyMaterial`, see [utils.md](utils.md#keymaterial--the-rule-for-a-configured-secret)).
+  The template apps apply that rule themselves to `METRICS_TOKEN` before they build the middleware (see
+  [Configuration Keys](configuration-keys.md#telemetry-access--metrics-and-the-readiness-report)).
 - Responses are `application/json` with `Cache-Control: no-store`. Every other path passes through.
-- Mount it before `TrustedHostMiddleware` (kubelet probes carry the pod IP as `Host`) and before the rate
-  limiter.
+- Mount it before `TrustedHostMiddleware` (kubelet probes carry the pod IP as `Host`). The template apps mount a
+  per-IP rate-limit bucket for `/readyz` directly ahead of it (`waffle.security.rate_limit.probes.*`): each readiness
+  call queries the database, and RFC-023 forbids caching the answer. That bucket always fails open, so a Redis outage
+  never makes the pod unready, and `/healthz` never counts against it. Their full order is
+  `SecureHeaders → ErrorHandler → Metrics → RateLimit (probe) → Probe → Tracing → TrustedHost → Cors →
+  AnonymousSession → RateLimit (pre-auth) → Authentication → RateLimit → Routing → Csrf → Security → Transaction →
+  Dispatcher`.
 
 ### `Waffle\Commons\Pipeline\Health\ReadinessProbe`
 
@@ -246,3 +255,8 @@ $response = $handler->handle($request);
 ```
 
 `AnonymousSessionMiddleware` must run before `CsrfMiddleware` — the CSRF HMAC binds to the SID it publishes. `CoreRoutingMiddleware` must run before `CsrfMiddleware` and `SecurityMiddleware` — both read the `_classname`/`_method` attributes it sets. After `createHandler()`, the stack is locked. The terminal `$controllerDispatcher` is invoked only if no middleware short-circuits with its own response.
+
+This is the minimal Beta-1 order. The template apps now mount more around it, with `SecureHeadersMiddleware` the
+outermost so the error handler's responses carry its headers too, and the metrics, probe-bucket and probe middleware
+ahead of `TrustedHostMiddleware`: see [the probe ordering](#wafflecommonspipelinemiddlewareprobemiddleware). Outside
+`dev` and `test`, they build `TrustedHostMiddleware` with `allowEmpty: false`.

@@ -1,6 +1,6 @@
 # How to Run on Kubernetes
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *Probes, graceful shutdown and migrations (OPS-01/02/03, RFC-023, RFC-014)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Probes, graceful shutdown and migrations (OPS-01/02/03, RFC-023, RFC-014)*
 
 This guide deploys an application built from the skeleton's production image so that Kubernetes routes
 traffic only to ready pods, drains a pod before it stops, and migrates the schema before the new version
@@ -14,10 +14,12 @@ takes traffic. The skeleton ships every piece wired; what remains is your manife
   dependency: one database blip must not restart every pod.
 - **`/readyz` — readiness.** Runs the registered probes and answers `200 {"status":"ok"}` when ready,
   `503 {"status":"unavailable"}` otherwise. The public body names no dependency; the per-probe report goes
-  only to an allow-listed `REMOTE_ADDR` or a bearer token, like `/waffle-metrics`. The token must be at least
-  32 bytes (`ProbeMiddleware::MIN_TOKEN_BYTES`), or the application fails at boot. A request that reaches the pod
-  through a proxy (it carries `Forwarded`, `X-Forwarded-For` or a similar header) gets the report only with the
-  token.
+  only to the bearer token or an exact `REMOTE_ADDR` of `waffle.telemetry.metrics.allowed_ips`, the same access
+  rule as `/waffle-metrics`. The template apps grant nobody by default, the loopback address included: set
+  `METRICS_TOKEN` (`openssl rand -hex 32`) or list the scraper's address. In production a token that fails the
+  key-material rule stops the boot; in `dev` and `test` it is ignored with a warning, so it grants nothing. A request
+  that reaches the pod through a proxy (it carries `Forwarded`, `X-Forwarded-For` or a similar header) is never
+  granted by its address: it needs the token.
 
 The skeleton registers a probe for the relational pool (`db.pool`) and, when the cache adapter is `redis`,
 one for the cache (`cache`). A probe named in `waffle.health.required` is critical: absent or down, the pod
@@ -32,7 +34,24 @@ waffle:
 ```
 
 The middleware is mounted before `TrustedHostMiddleware`, because kubelet probes carry the pod IP as the
-`Host` header, and before the rate limiter, so probes are never throttled.
+`Host` header. Directly ahead of it sits a per-IP rate-limit bucket for `/readyz` alone, because every readiness call
+queries the database and RFC-023 forbids caching the answer:
+
+```yaml
+# config/app.yaml
+waffle:
+  security:
+    rate_limit:
+      probes:
+        enabled: true
+        capacity: 60        # a kubelet probe every 5 s spends 12 a minute
+        period_seconds: 60
+```
+
+The bucket always fails open, so a Redis outage never makes the pod unready, and `/healthz` never counts against
+it. Size `capacity` for every caller that shares one source address (the kubelet, and a monitoring system that
+reaches the pod from the same node). The application's main and pre-authentication buckets come after the probes and
+never see them.
 
 ```yaml
           livenessProbe:
@@ -141,8 +160,9 @@ code can still run against, so the old pods keep working while the new ones star
 ## 5. Feed it its configuration
 
 Everything environment-specific comes from the environment, never from the image: `APP_ENV=prod`,
-`APP_DEBUG=0`, `APP_SECRET` and `WAFFLE_AUTH_SECRET` (32 bytes or more, or the boot is refused in
-production), `DB_*`, `REDIS_DSN`, `TRUSTED_HOSTS`. Keep secrets in a Secret, as the Job above does. The CSRF
+`APP_DEBUG=0`, `APP_SECRET` and `WAFFLE_AUTH_SECRET` (each must pass the key-material rule, or the boot is
+refused in production: generate them with `openssl rand -hex 32`), `METRICS_TOKEN` when something scrapes the pod,
+`DB_*`, `REDIS_DSN`, `TRUSTED_HOSTS` (an empty list refuses the boot outside `dev` and `test`). Keep secrets in a Secret, as the Job above does. The CSRF
 key derives from `APP_SECRET` unless `WAFFLE_CSRF_SECRET` is set, so give every replica the same `APP_SECRET`:
 a token one pod issues must validate on the pod that receives the next request.
 

@@ -60,21 +60,42 @@ $stack->add(middleware: new MetricsMiddleware(
     new PrometheusExporter($collectors),
     $responseFactory,   // PSR-17 ResponseFactoryInterface
     $streamFactory,     // PSR-17 StreamFactoryInterface
-    null,               // bearer token — null = no token auth
-    ['127.0.0.1', '::1'],
+    $bearerToken,       // ?string — null = no token access
+    $allowedIps,        // list<string> — exact REMOTE_ADDR values; [] = none
 ));
 ```
 
-`/waffle-metrics` is **fail-closed**: a scrape is served only when it presents `Authorization: Bearer <token>` (constant-time `hash_equals`) **or** comes from an allow-listed `REMOTE_ADDR`. Anything else gets a `404`, so the endpoint's existence is never confirmed to an unauthorised caller. With this wiring, only the local host can scrape. To allow a remote Prometheus, pass a bearer token instead of (or in addition to) IPs:
+`/waffle-metrics` is **fail-closed**: a scrape is served only when it presents `Authorization: Bearer <token>` (constant-time `hash_equals`) **or** comes from an exact `REMOTE_ADDR` in `$allowedIps`. Anything else gets a `404`, so the endpoint's existence is never confirmed to an unauthorised caller. With `null` and `[]`, nobody can scrape, the local host included.
+
+The middleware's own check on the token is a length floor: at least `MetricsMiddleware::MIN_TOKEN_BYTES` (32) bytes,
+or `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException` when the middleware is built, so the application
+fails at boot. Hold the token to the stronger key-material rule before you pass it, as the template apps do:
 
 ```php
-new MetricsMiddleware($exporter, $responseFactory, $streamFactory, $bearerToken, []);
+use Waffle\Commons\Utils\Security\KeyMaterial;
+
+$token = $config->getString('waffle.telemetry.metrics.token') ?? '';
+$bearerToken = $token !== '' && KeyMaterial::isStrong($token) ? $token : null; // production: refuse the boot instead
 ```
 
-The token must be at least `MetricsMiddleware::MIN_TOKEN_BYTES` (32) bytes: a shorter one, the empty string
-included, throws `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException` when the middleware is built, so
-the application fails at boot. Generate one with `openssl rand -hex 32` and read it from the process environment
-(`getenv('WAFFLE_METRICS_TOKEN') ?: null`).
+Generate the token with `openssl rand -hex 32`.
+
+### In the template apps
+
+The skeleton and the workspace read the access rule from `config/app.yaml`; `/waffle-metrics` and the detailed
+`/readyz` report share it:
+
+```yaml
+waffle:
+  telemetry:
+    metrics:
+      token: '%env(METRICS_TOKEN)%'
+      allowed_ips: []
+```
+
+Both are empty by default, so nobody is granted. To let a scraper in, either set `METRICS_TOKEN` (in production a
+token that fails the key-material rule stops the boot; in `dev` and `test` it is ignored with a warning on the
+security log, so it grants nothing), or list the scraper's exact address in `allowed_ips`.
 
 **Behind a reverse proxy or a sidecar, use the token.** The allow-list compares the TCP peer (`REMOTE_ADDR`), which is
 the proxy for every client. A request that carries a forwarding header (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`,
@@ -95,9 +116,10 @@ $stack->add(middleware: new TracingMiddleware($tracer, $metricsRegistry, $traceP
 ## 4. Scrape the endpoint
 
 ```bash
-# from the local host (IP allow-list), or with a bearer token from anywhere
-curl -s http://127.0.0.1:8080/waffle-metrics
+# with the bearer token, from anywhere
 curl -s -H 'Authorization: Bearer <token>' https://your-app/waffle-metrics
+# or, without a header, from an address listed in allowed_ips (no proxy in between)
+curl -s http://your-app:8080/waffle-metrics
 ```
 
 You get Prometheus text exposition (v0.0.4), e.g.:
@@ -119,7 +141,7 @@ scrape_configs:
   - job_name: 'waffle'
     metrics_path: /waffle-metrics
     authorization:
-      credentials: '<bearer-token>'   # omit only when scraping directly (no proxy) from an allow-listed IP
+      credentials: '<bearer-token>'   # omit only when scraping directly (no proxy) from an address in allowed_ips
     static_configs:
       - targets: ['your-app:8080']
 ```
@@ -190,4 +212,4 @@ $cache = new MeteredCache($innerCache, $metricsRegistry);
 
 See the [telemetry reference](../reference/telemetry.md) and the [telemetry-otel reference](../reference/telemetry-otel.md) for the full API surface.
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*

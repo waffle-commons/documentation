@@ -199,6 +199,9 @@ public function __construct(
 - **Token length.** A token shorter than `MIN_TOKEN_BYTES` (32 bytes), the empty string included, is refused at construction with `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException` (an `\InvalidArgumentException` implementing `WaffleExceptionInterface`; its message never repeats the token), so a short token fails at boot. `null` (the default) disables token access and is still accepted (*since `0.1.0-beta8`*). Generate one with, for example, `openssl rand -hex 32`.
 - **The IP allow-list trusts the TCP peer alone.** A request carrying a proxy-forwarding header (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Host`, `X-Forwarded-Proto`) is never authorised by its `REMOTE_ADDR`; it needs the bearer token. Behind a reverse proxy or a same-host sidecar, the peer is the proxy for every client, and a proxy that adds no forwarding header still makes every client look like the proxy: there, configure the token for the scraper and leave `allowedIps` empty.
 - With both `bearerToken === null` and `allowedIps === []`, no request is ever authorised — fail-closed by construction.
+  This is the template apps' default (`waffle.telemetry.metrics.token` and `allowed_ips` empty, see
+  [Configuration Keys](configuration-keys.md#telemetry-access--metrics-and-the-readiness-report)); they hold
+  `METRICS_TOKEN` to utils' key-material rule before passing it, a stronger check than this length floor.
 - Every other path passes straight through to `$handler`. Stateless.
 
 ## Tracing/metrics middleware — `Waffle\Commons\Telemetry\Middleware\TracingMiddleware`

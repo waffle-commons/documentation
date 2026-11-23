@@ -125,12 +125,19 @@ The skeleton also wires `waffle-commons/telemetry`: an SDK-free Prometheus endpo
 curl -sk https://localhost/waffle-metrics
 ```
 
-**Expected result: HTTP `404`.** Not `401` — the endpoint is **fail-closed**: a scrape is served only from an allow-listed address (the skeleton wires `127.0.0.1` / `::1`) or with a configured bearer token; anything else gets a `404` so an unauthorized caller cannot even confirm the endpoint exists.
+**Expected result: HTTP `404`.** Not `401` — the endpoint is **fail-closed**: a scrape is served only with the configured bearer token or from an exact address listed in `waffle.telemetry.metrics.allowed_ips`; anything else gets a `404` so an unauthorized caller cannot even confirm the endpoint exists. The skeleton configures neither, so out of the box nobody can scrape, not even from inside the container.
 
-Your host request reaches the server from the Docker bridge address, not loopback — so scrape from *inside* the container, where you are `127.0.0.1`:
+Give yourself a token. Generate one:
 
 ```bash
-docker compose exec php curl -sk https://localhost/waffle-metrics
+openssl rand -hex 32
+```
+
+Put it in the skeleton's `.env` as `METRICS_TOKEN=<your-token>`: `config/app.yaml` reads it into `waffle.telemetry.metrics.token`. The token must pass the framework's key-material rule (32 bytes of key material once hex or base64 is decoded, with no repeated pattern); `openssl rand -hex 32` always does. In `dev` a weaker one is ignored with a warning on the security log, so it grants nothing; in production it stops the boot. Restart the worker so it reads the new value, then scrape with the header:
+
+```bash
+docker compose restart php
+curl -sk -H "Authorization: Bearer <your-token>" https://localhost/waffle-metrics
 ```
 
 **Expected result:** Prometheus text exposition, along these lines:
@@ -151,7 +158,7 @@ Generate some traffic, then scrape again and compare:
 
 ```bash
 for i in $(seq 1 25); do curl -sko /dev/null https://localhost/reports/run; done
-docker compose exec php curl -sk https://localhost/waffle-metrics
+curl -sk -H "Authorization: Bearer <your-token>" https://localhost/waffle-metrics
 ```
 
 What to look for, and why each one exists:
@@ -166,34 +173,21 @@ What to look for, and why each one exists:
 
 ## 7. (Optional) allow a real Prometheus in
 
-The in-container scrape is fine for a lesson; a real Prometheus scrapes over the network with a **bearer token**. The skeleton passes `null` as the token — open `src/Factory/AppKernelFactory.php`, find the `MetricsMiddleware` block, and source a token from the process environment:
+A real Prometheus uses the same token: put it in the `authorization` block of its `scrape_config` (see [How to Enable Telemetry and Metrics](../how-to/enable-telemetry-and-metrics.md#4-scrape-the-endpoint)). In a deployment, pass `METRICS_TOKEN` through the process environment (a Kubernetes Secret, the compose `environment:` block): the process environment wins over `.env`.
 
-```php
-$stack->add(
-    middleware: new MetricsMiddleware(
-        new PrometheusExporter($collectors),
-        $responseFactory,
-        $streamFactory,
-        getenv('WAFFLE_METRICS_TOKEN') ?: null,   // was: null
-        ['127.0.0.1', '::1'],
-    ),
-);
+The comparison is constant-time (`hash_equals`). The other way in is an exact address in `allowed_ips`:
+
+```yaml
+# config/app.yaml
+waffle:
+  telemetry:
+    metrics:
+      allowed_ips: ['10.0.4.17']   # the scraper's own TCP address
 ```
 
-The token must be **at least 32 bytes** (`MetricsMiddleware::MIN_TOKEN_BYTES`): a shorter one stops the application at boot with an `InvalidMetricsTokenException`. Generate one:
+It only helps a scraper that reaches the worker directly. A request carrying a proxy-forwarding header (`X-Forwarded-For`, `Forwarded`, …) is never granted by its address, and a proxy that adds no such header makes every client look like the proxy: behind one, use the token and leave the list empty.
 
-```bash
-openssl rand -hex 32
-```
-
-Set the variable in the `php` service's `environment:` block in `docker-compose.yml` (process env — the skeleton's `.env` loader deliberately does not mutate the process environment), restart, and scrape from the host:
-
-```bash
-docker compose up -d php
-curl -sk -H "Authorization: Bearer <your-token>" https://localhost/waffle-metrics
-```
-
-**Expected result:** `200` with the metrics text — and still `404` without the header. The comparison is constant-time (`hash_equals`), and the IP allow-list keeps working alongside the token.
+**Expected result:** `200` with the metrics text for the token or a listed address — and still `404` for everyone else.
 
 ## What you built
 
@@ -208,4 +202,4 @@ curl -sk -H "Authorization: Bearer <your-token>" https://localhost/waffle-metric
 - What the Fiber does, and why it is not a thread: [Explanation: Finish-Request Deferral](../explanation/async-finish-request-deferral.md)
 - Why the SDK never enters the core: [Explanation: Contract-First Observability](../explanation/observability-telemetry.md)
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*
