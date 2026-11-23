@@ -1,6 +1,6 @@
 # HTTP Client Reference (`waffle-commons/http-client`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; SEC-02 SSRF guard (resolve → validate → pin)
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; SEC-02 SSRF guard (resolve → validate → pin), on by default · explicit proxies only · gateway-status circuit failures
 > **PSR Compliance:** PSR-18 (`Psr\Http\Client\ClientInterface`), consumes PSR-7 messages, PSR-17 factories
 
 A high-performance PSR-18 HTTP client tuned for FrankenPHP resident-worker proxying. Holds a persistent `\CurlHandle` and `\CurlMultiHandle`, reused via `curl_reset()` across every `sendRequest()` so libcurl's DNS cache and keep-alive pool stay warm. The transfer is driven through the multi interface (`curl_multi_exec` + `curl_multi_select`) rather than the blocking `curl_exec()`, so the worker parks on a socket-level wait instead of busy-spinning. Bodies stream in 8 KiB chunks **in both directions** — request bodies are pulled from the PSR-7 request stream, response bodies pushed into a PSR-7 stream — so neither is materialised whole in worker memory.
@@ -12,20 +12,29 @@ namespace Waffle\Commons\HttpClient;
 
 final readonly class Client implements ClientInterface, ConcurrentClientInterface, SettlingClientInterface
 {
+    #[\Deprecated(message: 'use TimeoutPolicy::DEFAULT_CONNECT_MS', since: '0.1.0-beta8')]
     public const int CONNECT_TIMEOUT_MS = 1000;
-    public const int TIMEOUT_MS         = 10_000;
-    public const int CHUNK_SIZE         = 8_192;
+    #[\Deprecated(message: 'use TimeoutPolicy::DEFAULT_TOTAL_MS', since: '0.1.0-beta8')]
+    public const int TIMEOUT_MS = 10_000;
+    public const int CHUNK_SIZE = 8_192;
 
+    /**
+     * @param SsrfGuard|null $ssrfGuard The SSRF guard (SEC-02): a strict one by default; `null` is the
+     *        explicit opt-out, for a client whose destinations never come from user input.
+     */
     public function __construct(
         private ResponseFactoryInterface   $responseFactory,
         private StreamFactoryInterface     $streamFactory,
-        private ?SsrfGuard                 $ssrfGuard = null,  // SEC-02: opt-in SSRF defence
+        private ?SsrfGuard                 $ssrfGuard = new SsrfGuard(),               // SEC-02: on by default
         private TracerInterface            $tracer = new NullTracer(),                 // Beta-5 telemetry
         private TextMapPropagatorInterface $propagator = new NullTextMapPropagator(),  // W3C trace context
     );
 
     /** A copy using other timeouts (NET-02): an immutable wither, never mutable client state. */
     public function withTimeouts(TimeoutPolicy $timeouts): self;
+
+    /** A copy that sends every request through `$proxy` (a CURLOPT_PROXY URL); '' restores "no proxy". */
+    public function withProxy(string $proxy): self;
 
     public function sendRequest(RequestInterface $request): ResponseInterface;
 
@@ -41,7 +50,13 @@ final readonly class Client implements ClientInterface, ConcurrentClientInterfac
 
 `sendRequest()` wraps every transfer in a CLIENT span and injects W3C trace context onto the outbound request (no-op with the default `NullTracer`/`NullTextMapPropagator`). The concurrent surface comes from `Waffle\Commons\Contracts\HttpClient\ConcurrentClientInterface`: `sendRequests()` drives several transfers on the shared multi handle at once, and `promise()` returns a lazy `PromiseInterface` (`state()`, `then()`, `catch()`, `wait(): ResponseInterface`). `settleRequests()` (`SettlingClientInterface`, *added in `0.1.0-beta7`*) runs the same concurrent batch but throws nothing: each request ends with its response or the exception its transfer failed with — what the resilience decorators below need.
 
-**Timeouts** (*`0.1.0-beta7`, NET-02*) come from a private `TimeoutPolicy`, `new TimeoutPolicy()` (1 s connect, 10 s total) unless `withTimeouts()` returns a copy with another one. `withTimeouts()` uses PHP 8.5's `clone($this, ['timeouts' => $timeouts])`, so a `readonly` client gets a modified copy without a mutable property. The `CONNECT_TIMEOUT_MS` / `TIMEOUT_MS` constants keep the former ceilings' values, but the client no longer reads them: `TimeoutPolicy::DEFAULT_CONNECT_MS` and `DEFAULT_TOTAL_MS` replace them.
+**Timeouts** (*`0.1.0-beta7`, NET-02*) come from a private `TimeoutPolicy`, `new TimeoutPolicy()` (1 s connect, 10 s total) unless `withTimeouts()` returns a copy with another one. `withTimeouts()` uses PHP 8.5's `clone($this, ['timeouts' => $timeouts])`, so a `readonly` client gets a modified copy without a mutable property. The `CONNECT_TIMEOUT_MS` / `TIMEOUT_MS` constants keep the former ceilings' values, but the client no longer reads them: they are `#[\Deprecated]` since `0.1.0-beta8` (the native attribute applies to class constants since PHP 8.4, and reading one raises an `E_USER_DEPRECATED` notice), and removed in `1.0.0-RC1`. Use `TimeoutPolicy::DEFAULT_CONNECT_MS` and `DEFAULT_TOTAL_MS`.
+
+**Proxies are explicit** (*since `0.1.0-beta8`*). The client sets `CURLOPT_PROXY` to an empty string on every transfer, so libcurl ignores `http_proxy`, `https_proxy` and `ALL_PROXY` in the process environment, and `CURLOPT_NOPROXY` is empty, so `no_proxy` cannot bypass a configured proxy. A deployment that must leave through an egress proxy calls `withProxy('http://egress:3128')` (an immutable copy, like `withTimeouts()`). Through a proxy, the proxy resolves the target name itself: the SSRF guard still vets the host, but its `CURLOPT_RESOLVE` pin does not bind the address the proxy connects to, so the proxy must enforce its own egress policy.
+
+**Methods** (*since `0.1.0-beta8`*). A request whose method is not an RFC 9110 token is refused with a `RequestException` before any transfer, whatever PSR-7 library built it.
+
+**Hosts.** Before any check, the target host is put in one canonical form that the guard, its DNS lookups, the pin and the URL handed to cURL all share: a registered name is percent-decoded once, converted to ASCII (UTS #46) when it holds non-ASCII characters, and lowercased; it must then be a plain DNS name or a dotted-quad IPv4 address, and a bracketed host must be an IPv6 address (with an optional RFC 6874 zone). A name whose last label reads as a number — a numeric IPv4 shorthand such as `127.1`, `10.1` or `0x7f.1` — is refused with a `RequestException`, **with or without an SSRF guard** (*since `0.1.0-beta8`*). Write an upstream address as a full dotted quad (`127.0.0.1`) or as a name.
 
 ## Beta-1 / SEC-03 — SSRF protocol allowlist
 
@@ -56,19 +71,40 @@ This blocks SSRF pivots via `file://`, `gopher://`, `dict://`, `ldap://`, `telne
 
 ## SEC-02 — SSRF guard (resolve → validate → pin)
 
-When a `Waffle\Commons\HttpClient\Security\SsrfGuard` is injected, every `sendRequest()` resolves the target host, asserts that **every** resolved IP is publicly routable, and pins the vetted address into the transport via `CURLOPT_RESOLVE` — *before* any socket is opened. A non-public resolution throws `SsrfException` (a PSR-18 `RequestExceptionInterface`), fail-closed. A host that does not resolve at all throws `NetworkException` with code `CURLE_COULDNT_RESOLVE_HOST`, as cURL reports it for a host it resolves itself: an outage of the name rather than a refusal, so a retry policy retries it and a circuit breaker counts it. Nothing is sent either way.
+Unless the client is built with `ssrfGuard: null`, every `sendRequest()` (and every request of a concurrent batch) resolves the target host, asserts that **every** resolved IP is publicly routable, and pins the vetted address into the transport via `CURLOPT_RESOLVE` — *before* any socket is opened. A non-public resolution throws `SsrfException` (a PSR-18 `RequestExceptionInterface`), fail-closed. A host that does not resolve at all throws `NetworkException` with code `CURLE_COULDNT_RESOLVE_HOST`, as cURL reports it for a host it resolves itself: an outage of the name rather than a refusal, so a retry policy retries it and a circuit breaker counts it. Nothing is sent either way.
 
 ```php
 use Waffle\Commons\HttpClient\Client;
 use Waffle\Commons\HttpClient\Security\SsrfGuard;
 
-$client = new Client($psr17, $psr17, new SsrfGuard()); // default SystemHostResolver
+$client = new Client($psr17, $psr17);                    // a strict SsrfGuard, by default
+
+// A private upstream the application owns: allow-list it by name or CIDR range.
+$upstream = new Client($psr17, $psr17, new SsrfGuard(allowedHosts: ['legacy.internal', '10.20.0.0/16']));
+
+// A client whose destinations never come from user input: opt out explicitly.
+$internal = new Client($psr17, $psr17, ssrfGuard: null);
+```
+
+```php
+final readonly class SsrfGuard
+{
+    /**
+     * @param list<string> $allowedHosts Exact host names (case-insensitive) and/or CIDR ranges, the latter
+     *        matching a literal-IP target only. A match skips the public-IP check and the pin for that host.
+     */
+    public function __construct(
+        private HostResolverInterface $resolver = new SystemHostResolver(),
+        private array $allowedHosts = [],
+    ) {}
+}
 ```
 
 - **Validation:** `Assert::isPublicIp()` rejects loopback / RFC 1918 / RFC 4193 / link-local / CGNAT / multicast / reserved ranges (IPv4 + IPv6, incl. IPv4-mapped). If *any* resolved IP is non-public the request is refused — defeating a DNS-rebinding record that mixes a public and a private answer.
 - **Pinning (TOCTOU defence):** the vetted IP is pinned with `CURLOPT_RESOLVE` so libcurl reuses exactly the address that was validated — closing the time-of-check/time-of-use gap between the DNS check and the connection. Combined with `CURLOPT_FOLLOWLOCATION => false` (redirects never auto-followed), there is no unvalidated hop.
 - **Host resolution** is abstracted behind `HostResolverInterface`; the default `SystemHostResolver` uses `gethostbynamel()` and short-circuits literal IPs. Supply a caching / DoH resolver if needed.
-- **Opt-in:** the guard is **not** enabled by default — the framework's own internal service-to-service calls (e.g. the auth bridge's outbound assertion propagation) legitimately target private addresses. Enable it on clients that dispatch **user-influenced** URLs.
+- **On by default** (*since `0.1.0-beta8`*): a `Client` built without a guard argument gets `new SsrfGuard()`, which refuses every private or reserved address. A client that calls private upstreams (a proxied legacy backend, a service on the cluster network, the auth bridge's assertion propagation) passes an `SsrfGuard` whose `allowedHosts` names them, or opts out with `ssrfGuard: null` when none of its destinations can come from user input. Prefer the allow-list: it keeps every other destination checked.
+- **Blocklist scope:** the IETF protocol-assignment block `2001::/23` is refused as a whole, so a few globally routable anycast services inside it (such as `2001:1::1` or `2001:4:112::1`) are refused too, as are the 6to4 (`2002::/16`) and NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`) prefixes that embed an IPv4 address. A deployment that reaches public services through 6to4 or NAT64 allow-lists those hosts by name.
 
 ## Hardcoded cURL defaults
 
@@ -108,11 +144,11 @@ The client enforces a security baseline that callers cannot lower:
 | :--- | :--- | :--- | :--- |
 | `HttpClientException` | `RuntimeException` | `ClientExceptionInterface` | cURL handle could not be allocated. |
 | `NetworkException` | `HttpClientException` | `NetworkExceptionInterface` | Transport failure: DNS (including a host the SSRF guard cannot resolve), connect timeout, read timeout, TLS error, peer reset, partial-file, send/recv error. |
-| `RequestException` | `HttpClientException` | `RequestExceptionInterface` | Protocol-level failure (malformed URL, empty response) or any non-network cURL error. |
+| `RequestException` | `HttpClientException` | `RequestExceptionInterface` | Protocol-level failure (malformed URL, empty response), a method that is not an RFC 9110 token, a host that cannot be put in canonical form (a numeric IPv4 shorthand included), or any non-network cURL error. |
 | `SsrfException` | `HttpClientException` | `RequestExceptionInterface` | The SSRF guard refused the target host (missing, or a non-public IP). |
 | `CircuitOpenException` | `HttpClientException` | `Contracts\CircuitBreaker\Exception\CircuitOpenExceptionInterface` | *`0.1.0-beta7`.* `CircuitBreakerClient` refused the call: the target origin's circuit is open. Code `503`, the status the error handler renders. Never retried. |
 
-The client uses libcurl errno → PSR-18 mapping in `Client::mapCurlError()`. The full list of "network" errnos: `CURLE_COULDNT_RESOLVE_PROXY`, `CURLE_COULDNT_RESOLVE_HOST`, `CURLE_COULDNT_CONNECT`, `CURLE_OPERATION_TIMEOUTED`, `CURLE_SSL_CONNECT_ERROR`, `CURLE_GOT_NOTHING`, `CURLE_SEND_ERROR`, `CURLE_RECV_ERROR`, `CURLE_PARTIAL_FILE`.
+The libcurl errno → PSR-18 mapping lives in the internal `TransferErrors` class (*since `0.1.0-beta8`*; it was the private `Client::mapCurlError()`). The full list of "network" errnos: `CURLE_COULDNT_RESOLVE_PROXY`, `CURLE_COULDNT_RESOLVE_HOST`, `CURLE_COULDNT_CONNECT`, `CURLE_OPERATION_TIMEOUTED`, `CURLE_SSL_CONNECT_ERROR`, `CURLE_GOT_NOTHING`, `CURLE_SEND_ERROR`, `CURLE_RECV_ERROR`, `CURLE_PARTIAL_FILE`.
 
 Everything else maps to `RequestException`.
 
@@ -154,17 +190,32 @@ through them. Guide: [How to: Make Outbound Calls Resilient](../how-to/make-outb
 ```php
 final readonly class RetryingClient implements ClientInterface, SettlingClientInterface
 {
-    /** @param (Closure(int): void)|null $sleep Waits the given milliseconds; `usleep` when null. */
+    /** The longest retry budget a policy may carry here: one day, in milliseconds. */
+    public const int MAX_BUDGET_MS = 86_400_000;
+
+    /**
+     * @param (Closure(int): void)|null $sleep Waits the given milliseconds; `usleep` when null.
+     *
+     * @throws InvalidArgumentException When the policy's budget exceeds MAX_BUDGET_MS.
+     */
     public function __construct(
         private ClientInterface $inner,
         private RetryPolicy $policy = new RetryPolicy(),
         private ?Closure $sleep = null,
     ) {}
 
-    /** A copy with another policy: the per-request override is an immutable wither. */
+    /**
+     * A copy with another policy: the per-request override is an immutable wither.
+     *
+     * @throws InvalidArgumentException When the policy's budget exceeds MAX_BUDGET_MS.
+     */
     public function withPolicy(RetryPolicy $policy): self;
 }
 ```
+
+- A policy whose `budgetMs` exceeds `MAX_BUDGET_MS` (one day) is refused with `\InvalidArgumentException`, at
+  construction and in `withPolicy()` (*since `0.1.0-beta8`*): every wait computed from the budget stays in the
+  integer range. An application that reads the budget from configuration fails at boot on a larger value.
 
 - Retries a transport failure (`NetworkExceptionInterface`) or a `429` / `502` / `503` / `504`
   (`RetryPolicy::RETRYABLE_STATUSES`), for `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE` only, unless the
@@ -187,18 +238,38 @@ final readonly class CircuitBreakerClient implements ClientInterface, SettlingCl
     public const string STATE_METRIC = 'waffle_circuit_state';
     public const string STORAGE_ERRORS_METRIC = 'waffle_circuit_storage_errors_total';
 
+    /** The response statuses that count as a failure of the upstream by default. */
+    public const array FAILURE_STATUSES = [502, 503, 504];
+
     public function __construct(
         private ClientInterface $inner,
         private CircuitStateStorageInterface $storage,
         private CircuitBreakerPolicy $policy = new CircuitBreakerPolicy(),
         private CircuitObservers $observers = new CircuitObservers(),
     ) {}
+
+    /** A copy that counts these response statuses, and only these, as a failure of the upstream. */
+    public function withFailureStatuses(int ...$statuses): self;
+
+    /**
+     * A copy whose circuits are keyed by origin plus the group `$group` names for a request.
+     *
+     * @param Closure(RequestInterface): string $group
+     */
+    public function withCircuitGroup(Closure $group): self;
 }
 ```
 
 - One circuit per target origin, `scheme://host:port` (`http` and the scheme's default port when the URI
-  omits them), kept in the shared `CircuitStateStorageInterface`.
-- A transport failure or a `5xx` counts as a failure; any other response as a success.
+  omits them; the scheme read case-insensitively), kept in the shared `CircuitStateStorageInterface`.
+- **Counted failures** (*since `0.1.0-beta8`*): a transport failure, or a gateway status in
+  `FAILURE_STATUSES` (`502`, `503`, `504`). Any other response is a success, a `500` included: it is the
+  upstream application answering, not the upstream being down. `withFailureStatuses(500, 502, 503, 504)`
+  widens the set (the list given replaces the default) for an upstream whose `500` does mean "down".
+- **Circuit groups** (*since `0.1.0-beta8`*): `withCircuitGroup(static fn(RequestInterface $r): string => …)`
+  keys each circuit by origin plus the group the closure names (`origin group`), so the failures of one route
+  group (say, `/reports/`) do not open the circuit of the others on the same host. An empty group keeps the
+  origin's own circuit.
 - An open circuit throws `CircuitOpenException` (`503`) before any connection. A batch checks every
   request's circuit before any is sent; a refused request settles as its `CircuitOpenException`.
 - When the storage is unavailable, the breaker behaves as closed: the call goes through, the observers'
@@ -231,7 +302,8 @@ Every observer is optional. The policies and the storage contract are in
 - Typed integer constants for `CONNECT_TIMEOUT_MS`, `TIMEOUT_MS`, `CHUNK_SIZE`.
 - `#[\Override]` on PSR-18 implementation.
 - `match` for HTTP-version negotiation.
-- `clone($this, ['timeouts' => $timeouts])` — PHP 8.5 *clone with* — for the `withTimeouts()` and `withPolicy()` withers on `readonly` classes.
+- `clone($this, ['timeouts' => $timeouts])` — PHP 8.5 *clone with* — for the `withTimeouts()`, `withProxy()`, `withPolicy()`, `withFailureStatuses()` and `withCircuitGroup()` withers on `readonly` classes.
+- The native `#[\Deprecated]` attribute on class constants for `CONNECT_TIMEOUT_MS` and `TIMEOUT_MS`.
 
 ## Related
 

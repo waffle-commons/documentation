@@ -1,6 +1,6 @@
 # How to Make Outbound Calls Resilient
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *Timeouts, bounded retries and a shared circuit breaker (NET-02/03, RFC-024)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Timeouts, bounded retries and a shared circuit breaker (NET-02/03, RFC-024)*
 
 An upstream that slows down or fails should cost your API a bounded amount of time, not a worker per
 request. This guide sets the transfer timeouts, adds bounded retries, and puts a circuit breaker in front
@@ -23,12 +23,39 @@ waffle:
 ```
 
 ```php
-$client = new Client($responseFactory, $streamFactory, new SsrfGuard())
+$client = new Client($responseFactory, $streamFactory)   // a strict SsrfGuard by default
     ->withTimeouts(new TimeoutPolicy(connectMs: 500, totalMs: 4000));
 ```
 
 `withTimeouts()` returns a copy: the client is `final readonly`, so a per-call override never changes the
-instance other requests use.
+instance other requests use. Use `TimeoutPolicy::DEFAULT_CONNECT_MS` and `TimeoutPolicy::DEFAULT_TOTAL_MS`
+for the defaults: `Client::CONNECT_TIMEOUT_MS` and `Client::TIMEOUT_MS` are deprecated and removed in
+`1.0.0-RC1`.
+
+### Private upstreams and egress proxies
+
+Since `0.1.0-beta8` a `Client` checks every destination with an `SsrfGuard` unless told otherwise, so a
+private upstream (a legacy backend on the compose or cluster network, say) is refused until you name it:
+
+```php
+$client = new Client(
+    $responseFactory,
+    $streamFactory,
+    new SsrfGuard(allowedHosts: ['legacy-nginx']),   // exact names, or CIDR ranges for literal-IP targets
+);
+```
+
+Pass `ssrfGuard: null` only for a client none of whose destinations can come from user input. Write a
+numeric upstream as a full dotted quad (`10.0.0.12`): a shorthand such as `10.12` or `127.1` is refused
+with a `RequestException`, with or without a guard.
+
+The client ignores `http_proxy`, `https_proxy`, `ALL_PROXY` and `no_proxy` in the environment. Behind an
+egress proxy, set it explicitly; the proxy then resolves the target names, so it must apply its own egress
+policy:
+
+```php
+$client = $client->withProxy('http://egress.internal:3128');
+```
 
 ## 2. Retry what is safe to retry
 
@@ -51,7 +78,9 @@ instance other requests use.
 - **How long it waits:** exponential backoff with full jitter, capped at `max_delay_ms`. A numeric
   `Retry-After` from the upstream may exceed the cap when it fits the remaining budget.
 - **The hard bound:** no wait starts once `budget_ms` would be exceeded; the last response or failure is
-  returned instead. Retries cannot multiply the worst case.
+  returned instead. Retries cannot multiply the worst case. The budget itself is at most one day
+  (`RetryingClient::MAX_BUDGET_MS`, 86 400 000 ms): a larger one throws `\InvalidArgumentException` when the
+  `RetryingClient` is built, so a mistyped `budget_ms` fails at boot.
 - **Every attempt is a new transfer** through the inner client, so the SSRF guard resolves, validates and
   pins the host again — DNS can change between attempts.
 
@@ -72,8 +101,24 @@ protect nothing.
       redis_dsn: '%env(REDIS_DSN)%'
 ```
 
-- A transport failure or a `5xx` response counts as a failure; any other response, a `4xx` included,
-  counts as a success: the upstream answered.
+- A transport failure or a gateway status — `502`, `503` or `504`
+  (`CircuitBreakerClient::FAILURE_STATUSES`) — counts as a failure; any other response, a `4xx` or a `500`
+  included, counts as a success: the upstream application answered. For an upstream whose `500` does mean
+  it is down, widen the set (the list replaces the default):
+
+  ```php
+  $breaker = $breaker->withFailureStatuses(500, 502, 503, 504);
+  ```
+- One busy route group should not open the circuit of a whole host. `withCircuitGroup()` adds a group to the
+  circuit key, from a closure over the request; an empty string keeps the origin's own circuit:
+
+  ```php
+  $breaker = $breaker->withCircuitGroup(
+      static fn(RequestInterface $request): string => str_starts_with($request->getUri()->getPath(), '/reports/')
+          ? 'reports'
+          : '',
+  );
+  ```
 - An open circuit fails fast with `CircuitOpenException`, code `503`, before any connection is opened. The
   error handler renders that status.
 - After the cool-down the circuit is half-open: `half_open_trials` calls go through; a success closes the
