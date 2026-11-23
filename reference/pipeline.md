@@ -1,6 +1,6 @@
 # Pipeline Reference (`waffle-commons/pipeline`)
 
-> **Release:** `0.1.0-beta6`
+> **Release:** `0.1.0-beta8`
 > **PSR Compliance:** PSR-15 (`Psr\Http\Server\MiddlewareInterface`, `RequestHandlerInterface`)
 
 The PSR-15 middleware stack that runs every request through the kernel. The stack locks itself the moment it is converted to a handler, so middleware order cannot be tampered with mid-request.
@@ -65,27 +65,68 @@ When no route matches, raises `Waffle\Commons\Contracts\Routing\Exception\RouteN
 ```php
 final readonly class TrustedHostMiddleware implements MiddlewareInterface
 {
-    /** @param list<string> $trustedHosts */
-    public function __construct(array $trustedHosts);
+    /**
+     * @param list<string> $trustedHosts Exact host strings; matched case-insensitively.
+     * @param bool         $allowEmpty   False refuses a list that holds no host (production).
+     *
+     * @throws InvalidTrustedHostsException When `$allowEmpty` is false and no entry names a host.
+     */
+    public function __construct(array $trustedHosts, bool $allowEmpty = true);
 }
 ```
 
-Compares `$request->getUri()->getHost()` (lowercased) against the configured allowlist (lowercased at construction). An empty allowlist disables the check (DEV-only convenience). Missing or untrusted Host raises `\InvalidArgumentException`, which the error handler renders as RFC 7807 `400`.
+Compares `$request->getUri()->getHost()` (PSR-7 returns it lowercased, without the port) against the configured
+allowlist (lowercased at construction). An empty allowlist disables the check, a development convenience; production
+wiring passes `allowEmpty: false`, so an empty list (or one holding only blank entries) stops the boot with
+`Waffle\Commons\Pipeline\Exception\InvalidTrustedHostsException` instead of silently disabling the check.
 
-The exception message does **not** include the allowlist contents — to avoid information disclosure.
+A missing or untrusted Host raises `Waffle\Commons\Pipeline\Exception\UntrustedHostException`, which the error
+handler renders as an RFC 7807 `400`:
+
+```php
+final class UntrustedHostException extends InvalidArgumentException implements WaffleExceptionInterface
+{
+    public const int STATUS = 400;
+
+    private function __construct(
+        string $message,
+        public private(set) string $host,   // the rejected value, for a log context only
+    );
+
+    public static function missing(): self;            // message: "Missing Host header."
+    public static function untrusted(string $host): self; // message: "Untrusted Host."
+}
+```
+
+The status travels as the exception code (`STATUS`), which the renderer uses. The message is fixed: it names neither
+the allowlist nor the client's Host; the rejected value is on the `host` property (asymmetric visibility: readable
+everywhere, written only inside the class). It still extends `\InvalidArgumentException`, so an existing
+`catch (\InvalidArgumentException)` keeps working.
 
 ### `Waffle\Commons\Pipeline\Middleware\SecureHeadersMiddleware`
 
 ```php
 final readonly class SecureHeadersMiddleware implements MiddlewareInterface
 {
+    public const string DEFAULT_CONTENT_SECURITY_POLICY = "default-src 'self'; form-action 'self'; base-uri 'self'";
+
     public function __construct(
-        private string $contentSecurityPolicy = "default-src 'self'",
+        private string $contentSecurityPolicy = self::DEFAULT_CONTENT_SECURITY_POLICY,
     );
 }
 ```
 
-Adds the baseline security response headers to every outgoing response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Content-Security-Policy` (the policy string is the single constructor parameter). Note that bare-string controller responses carry their own stricter CSP, set by `ControllerResponseConverter` (`default-src 'self'; form-action 'self'; base-uri 'self'`) — see [core.md](core.md).
+Enforces a floor of security headers on every response, whoever set them first (a controller or a proxied upstream):
+
+- `X-Content-Type-Options` is always `nosniff`; any other value is replaced.
+- `X-Frame-Options` keeps a single `DENY` or `SAMEORIGIN` (case-insensitive, trimmed, written upper case); anything
+  else (`ALLOWALL`, `ALLOW-FROM`, an empty value, several values) becomes `DENY`.
+- `Content-Security-Policy`: a non-empty policy already on the response is kept as the application's own choice (such
+  as the stricter one `ControllerResponseConverter` sets on bare-string responses, see [core.md](core.md)). Empty values
+  are dropped; when none is left, the constructor's policy applies. The middleware does not judge whether a kept policy
+  is stricter than its default.
+
+The default policy names `form-action` and `base-uri` because neither falls back to `default-src`.
 
 ## Orchestrator probes (OPS-01/02)
 
@@ -100,7 +141,14 @@ final readonly class ProbeMiddleware implements MiddlewareInterface
     public const string LIVENESS_PATH = '/healthz';
     public const string READINESS_PATH = '/readyz';
 
-    /** @param list<string> $allowedIps Exact `REMOTE_ADDR` values that get the per-probe report. */
+    /** The shortest bearer token accepted, in bytes. */
+    public const int MIN_TOKEN_BYTES = 32;
+
+    /**
+     * @param list<string> $allowedIps Exact `REMOTE_ADDR` values that get the per-probe report.
+     *
+     * @throws InvalidProbeTokenException A token shorter than `MIN_TOKEN_BYTES`, the empty token included.
+     */
     public function __construct(
         private ReadinessProbe $readiness,
         private ResponseFactoryInterface $responseFactory,
@@ -117,6 +165,14 @@ final readonly class ProbeMiddleware implements MiddlewareInterface
   otherwise. A request carrying the bearer token, or from an allow-listed `REMOTE_ADDR`, gets the detailed
   report instead: `status`, `draining`, `checks` (each with `status`, `critical`, `duration_ms`, `detail`)
   and `missing`.
+- **Token length.** A bearer token shorter than `MIN_TOKEN_BYTES` (32 bytes), the empty string included, is refused at
+  construction with `Waffle\Commons\Pipeline\Exception\InvalidProbeTokenException` (an `\InvalidArgumentException`
+  implementing `WaffleExceptionInterface`; its message never repeats the token): a short token fails at boot. `null`
+  (the default) disables token access and is still accepted.
+- **The IP allow-list trusts the TCP peer alone.** A request carrying a proxy-forwarding header (`Forwarded`,
+  `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Host`, `X-Forwarded-Proto`) never gets the detailed report by its
+  `REMOTE_ADDR`; it needs the token. A proxy that adds no forwarding header still makes every client look like the
+  proxy: there, configure the token and leave `allowedIps` empty.
 - Responses are `application/json` with `Cache-Control: no-store`. Every other path passes through.
 - Mount it before `TrustedHostMiddleware` (kubelet probes carry the pod IP as `Host`) and before the rate
   limiter.
@@ -135,13 +191,18 @@ final readonly class ReadinessProbe
      * @param string|null                $drainMarker The file whose presence means "draining"
      *                                                (`waffle.health.drain_marker`); null disables it.
      *
-     * @throws InvalidArgumentException When two probes share a name.
+     * @param float|null                 $deadlineSeconds The time budget of one evaluation, below the
+     *                                                    orchestrator's probe `timeoutSeconds`; null: unbounded.
+     *
+     * @throws InvalidArgumentException When two probes share a name, or the deadline is not a positive,
+     *                                  finite number of seconds.
      */
     public function __construct(
         private array $checks = [],
         private array $required = [],
         private ?MetricsRegistryInterface $metrics = null,
         private ?string $drainMarker = null,
+        private ?float $deadlineSeconds = null,
     );
 
     public function run(): ReadinessReport;
@@ -155,6 +216,11 @@ final readonly class ReadinessProbe
 - A probe is critical when it says so (`isCritical()`) or when `$required` names it; a required name with no
   registered probe is reported in `missing` and makes the instance not ready. Nothing is cached between two
   calls.
+- With a `$deadlineSeconds` budget, the probes still run one after the other: a probe that answers after the
+  deadline counts as down, and once the budget is spent the probes left are reported down without being run. PHP
+  cannot interrupt a blocking call, so each probe stays bounded by its own connection's timeout (a read or
+  statement timeout, not only a connect timeout); the deadline keeps several slow probes from adding up. Set it
+  below the orchestrator's `timeoutSeconds`.
 
 The probes shipped by components are `Data\Health\ConnectionPoolHealthCheck` (`db.pool`, critical),
 `Cache\Health\CacheHealthCheck` (`cache`, not critical) and `Queue\Health\StreamsHealthCheck` (`queue`,

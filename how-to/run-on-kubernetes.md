@@ -14,7 +14,10 @@ takes traffic. The skeleton ships every piece wired; what remains is your manife
   dependency: one database blip must not restart every pod.
 - **`/readyz` — readiness.** Runs the registered probes and answers `200 {"status":"ok"}` when ready,
   `503 {"status":"unavailable"}` otherwise. The public body names no dependency; the per-probe report goes
-  only to `127.0.0.1` / `::1` or a bearer token, like `/waffle-metrics`.
+  only to an allow-listed `REMOTE_ADDR` or a bearer token, like `/waffle-metrics`. The token must be at least
+  32 bytes (`ProbeMiddleware::MIN_TOKEN_BYTES`), or the application fails at boot. A request that reaches the pod
+  through a proxy (it carries `Forwarded`, `X-Forwarded-For` or a similar header) gets the report only with the
+  token.
 
 The skeleton registers a probe for the relational pool (`db.pool`) and, when the cache adapter is `redis`,
 one for the cache (`cache`). A probe named in `waffle.health.required` is critical: absent or down, the pod
