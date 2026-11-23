@@ -1,6 +1,6 @@
 # Console Reference (`waffle-commons/console`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Adds the `security:compare-audit` timing-safety gate (SEC-03)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Usage errors exit 64; the makers throw the component's own exceptions*
 
 A minimalist, zero-magic CLI runtime (RFC-012). Commands are registered **explicitly** at boot — no auto-discovery — and resolve their dependencies through constructor injection.
 
@@ -72,12 +72,12 @@ final readonly class MigrationRollbackCommand extends AbstractCommand // Migrate
 
 ## Waffle Maker commands (RFC-020)
 
-Scaffolding generators under `Waffle\Commons\Console\Maker\Command\…`. Every maker extends `AbstractMakerCommand` (PSR-4 namespace discovery from the nearest `composer.json`, atomic file writes, refuses to overwrite without `--force`/`-f`, `--target=DIR` to override the destination — otherwise `src/<Subfolder>` of the current package). Inputs are hardened: every CLI-derived class name / field name is validated as a PHP identifier (`assertValidIdentifier()` — invalid names throw `\InvalidArgumentException`), and every generated PHP file is linted with `php -l` before it is placed at its final path:
+Scaffolding generators under `Waffle\Commons\Console\Maker\Command\…`. Every maker extends `AbstractMakerCommand` (PSR-4 namespace discovery from the nearest `composer.json`, atomic file writes, refuses to overwrite without `--force`/`-f`, `--target=DIR` to override the destination — otherwise `src/<Subfolder>` of the current package). Inputs are hardened: every CLI-derived class name / field name is validated as a PHP identifier (`assertValidIdentifier()` — an invalid name throws the component's own `Waffle\Commons\Console\Exception\InvalidArgumentException`, so the run exits `64`; any other maker failure throws `ConsoleException`, *since `0.1.0-beta8`*), and every generated PHP file is linted with `php -l` before it is placed at its final path:
 
 | Command | Generates |
 | :--- | :--- |
 | `make:controller` | An immutable controller extending `BaseController` (`--route=`, `--priority=`). |
-| `make:dto` | A `final` DTO with promoted properties + PHP 8.5 validation `set` hooks (`field:type` positionals). |
+| `make:dto` | A `final` DTO with promoted properties + PHP 8.5 validation `set` hooks (`field:type` positionals; a field given without a type is a `string`, and `mixed` is refused as a usage error — the same rules apply to `make:entity`). |
 | `make:entity` | *Added in Beta-3.* An immutable RFC-022 persistence entity with property-hook validation — the shape `PropertyHookHydrator` hydrates into (`field:type` positionals). |
 | `make:repository` | *Added in Beta-3.* A stateless repository composing the worker-safe `SQLRepository` **plus** its `DataMapperInterface` mapper pair (`--table=`, `--identity=`, `field:type` positionals; entity expected in the sibling `Entity` namespace — scaffold it first with `make:entity`). |
 | `make:middleware` | A PSR-15 middleware. |
@@ -138,13 +138,13 @@ From `Waffle\Commons\Contracts\Console\Enum\ExitCode` (`enum ExitCode: int`, mir
 - `NO_PERM = 77`
 - `CONFIG = 78`
 
-The enum also exposes `isSuccess(): bool` / `isFailure(): bool`. `run()` returns `USAGE` when invoked with no command name (and prints the help listing), `SUCCESS` on a successful command, and `FAILURE` on any thrown `ConsoleExceptionInterface` or other `Throwable` (the message is written to stderr). Individual commands may return the more specific codes — e.g. `igor:audit` returns `NO_INPUT` when `igor.sh` is missing.
+The enum also exposes `isSuccess(): bool` / `isFailure(): bool`. `run()` returns `USAGE` when invoked with no command name (and prints the help listing), `SUCCESS` on a successful command, `USAGE` when a command throws a `Waffle\Commons\Contracts\Console\Exception\InvalidArgumentExceptionInterface` (a bad argument or option, such as the console's own `InvalidArgumentException`), and `FAILURE` on any other thrown `Throwable`, an unknown command name (`CommandNotFoundException`) included. In every thrown case the message is written to stderr as `[error] <message>`. Individual commands may return the more specific codes — e.g. `igor:audit` returns `NO_INPUT` when `igor.sh` is missing.
 
 ## Exceptions
 
 - `Waffle\Commons\Console\Exception\ConsoleException` (base) — implements `Waffle\Commons\Contracts\Console\Exception\ConsoleExceptionInterface`.
 - `Waffle\Commons\Console\Exception\CommandNotFoundException`.
-- `Waffle\Commons\Console\Exception\InvalidArgumentException`.
+- `Waffle\Commons\Console\Exception\InvalidArgumentException` — implements `InvalidArgumentExceptionInterface`; `run()` maps it to exit `64` (`USAGE`). Carries the offending argument's name in `private(set) ?string $argumentName`.
 
 ## Quick example
 
