@@ -258,7 +258,12 @@ final class AppKernelFactory
         // an `Allow` header instead of dispatching a controller.
         $stack = (new MiddlewareStack())
             ->add(new ErrorHandlerMiddleware($renderer, $logger))
-            ->add(new TrustedHostMiddleware($config->getArray('waffle.trusted_hosts', []) ?? []))
+            // allowEmpty: false outside dev and test — an empty list then refuses the boot
+            // instead of disabling the Host check.
+            ->add(new TrustedHostMiddleware(
+                $config->getArray('waffle.trusted_hosts', []) ?? [],
+                allowEmpty: in_array($env, ['dev', 'test'], true),
+            ))
             ->add(new AnonymousSessionMiddleware())
             ->add(new CoreRoutingMiddleware($router, $responseFactory))
             ->add(new CsrfMiddleware($csrfTokenManager))

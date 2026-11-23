@@ -58,6 +58,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
   overrides and `waffle.auth.legacy_raw_assertion_key`, `waffle.auth.webauthn.enabled` / `user_verification` /
   `redis_prefix`, `waffle.paths.root` and `waffle.paths.compiled_container`, the database `statement_timeout_ms`,
   `keepalives_*` and `tcp_user_timeout_ms`, and the key-material rule on every secret.
+- The quick-start kernel sketch builds `TrustedHostMiddleware` with `allowEmpty` true only in `dev` and `test`.
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config
