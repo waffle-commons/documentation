@@ -1,6 +1,6 @@
 # How to Rate-Limit Requests
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *Token-bucket rate limiting at the edge (NET-01, RFC-017 §3.1)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Token-bucket rate limiting at the edge (NET-01, RFC-017 §3.1)*
 
 This guide turns on the token-bucket limiter, picks what a bucket is counted against, and decides what
 happens when its storage is down. The skeleton ships it wired and enabled; the steps below show what that
@@ -76,8 +76,28 @@ return new RateLimitMiddleware(
 );
 ```
 
-The bucket keys are `sub:<subject>` for an authenticated request, `ip:<address>` otherwise, and
-`anonymous` for a request that carries no address at all. In Redis they live under `waffle:ratelimit:`.
+`RateLimitMiddleware` takes three more optional arguments, last (*since `0.1.0-beta8`*). Pass them to see
+and tune what the limiter refuses:
+
+```php
+return new RateLimitMiddleware(
+    $limiter,
+    new TrustedProxyClientIpResolver($trustedProxies),
+    $securityContext,
+    $responseFactory,
+    ipv6PrefixLength: 64,       // 1 to 128; RateLimitMiddleware::DEFAULT_IPV6_PREFIX_LENGTH
+    logger: $secureLogger,      // each 429/503 is logged on this (SECURITY) channel
+    metrics: $metricsRegistry,  // counted as waffle_ratelimit_denials_total{mode}
+);
+```
+
+Without a logger and a registry, a refusal leaves no trace beyond the response itself.
+
+The bucket keys are `sub:<subject>` for an authenticated request, otherwise the client IP: `ip:<address>`
+for an IPv4 client, and `ip:<network>/<prefix>` for an IPv6 client (for example `ip:2001:db8:1:2::/64`),
+since one holder usually controls a whole `/64`. Lower `ipv6PrefixLength` (say `56` or `48`) when your
+clients' providers hand out larger blocks. A request that carries no address at all is keyed `anonymous`.
+In Redis the keys live under `waffle:ratelimit:`.
 
 ## 4. Behind a proxy or an ingress, list the proxies
 

@@ -1,6 +1,6 @@
 # Security Reference (`waffle-commons/security`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; SEC-01 CSRF subject-binding + `WAFFLE_SID` rotation · SEC-04 fail-closed CORS
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; SEC-01 CSRF subject-binding + `WAFFLE_SID` rotation · SEC-04 fail-closed CORS · length-prefixed CSRF MAC input · IPv6 rate-limit prefixes
 
 Hierarchical Attribute-Based Access Control (ABAC) for the Waffle Framework, plus a fully stateless CSRF protection layer (signed double-submit with per-browser binding) and a container decorator (`SecureContainer`) that hardens service retrieval. Enforcement is wired through PSR-15 middleware that sits after routing in the pipeline.
 
@@ -112,8 +112,10 @@ public function __construct(
 Stateless CSRF protection using **signed double-submit cookies with principal binding** (SEC-01). Tokens are self-validating signed payloads:
 
 ```
-nonce (16 bytes) || expiresAt (8 bytes BE uint64) || HMAC-SHA256(nonce || expiresAt || id || principal, secret)
+nonce (16 bytes) || expiresAt (8 bytes BE uint64) || HMAC-SHA256(nonce || expiresAt || len(id) || id || principal, secret)
 ```
+
+`len(id)` is the id's byte length as a 4-byte big-endian `uint32` (`pack('N', strlen($id))`), so the boundary between the id and the binding principal is unambiguous (*since `0.1.0-beta8`*). A token issued by an earlier release no longer validates: clients fetch a new one, as after a secret rotation.
 
 The logical `id` prevents cross-form replay; the **binding principal** prevents cross-session replay. `CsrfBindingResolver::resolve()` derives that principal from the request, highest precedence first:
 
@@ -164,7 +166,15 @@ final readonly class RateLimitMiddleware implements MiddlewareInterface
         private ClientIpResolverInterface $clientIp,
         private SecurityContextInterface $securityContext,
         private ResponseFactoryInterface $responseFactory,
-    ) {}
+        private int $ipv6PrefixLength = self::DEFAULT_IPV6_PREFIX_LENGTH,
+        private LoggerInterface $logger = new NullLogger(),
+        private ?MetricsRegistryInterface $metrics = null,
+    ) {} // throws \InvalidArgumentException when $ipv6PrefixLength is outside 1..128
+
+    public const int DEFAULT_IPV6_PREFIX_LENGTH = 64;
+    public const string DENIALS_METRIC = 'waffle_ratelimit_denials_total';
+    public const string DENIAL_MODE_LIMIT = 'limit';                  // the bucket was empty: 429
+    public const string DENIAL_MODE_STORAGE_CLOSED = 'storage_closed'; // storage down under `closed`: 503
 
     /** @throws \InvalidArgumentException From the PSR-17 factory on an invalid status code. */
     #[\Override]
@@ -172,8 +182,15 @@ final readonly class RateLimitMiddleware implements MiddlewareInterface
 }
 ```
 
-- **Key:** `sub:<subject>` when the `SecurityContext` holds an identity, `ip:<address>` from the
-  `ClientIpResolverInterface` otherwise, `anonymous` when the request carries no address.
+- **Key:** `sub:<subject>` when the `SecurityContext` holds an identity, otherwise the client IP from the
+  `ClientIpResolverInterface`: `ip:<address>` for an IPv4 client (an IPv4-mapped IPv6 address counts as its
+  IPv4 address), `ip:<network>/<prefix>` for an IPv6 client, keyed by its network prefix (`/64` by default,
+  `$ipv6PrefixLength`, e.g. `ip:2001:db8:1:2::/64`) because one holder controls every address in it;
+  `anonymous` when the request carries no address (*since `0.1.0-beta8`*).
+- **Refusals are recorded** when a `logger` (the SECURITY channel) and a `metrics` registry are passed: each
+  `429`/`503` is logged as a warning with the key class (`sub`, `ip` or `anonymous`, never the subject), the
+  client IP and the path with only the query's parameter names, and counted as
+  `waffle_ratelimit_denials_total{mode}` (`limit` or `storage_closed`; labelled by mode only).
 - **Allowed:** the handler runs, and an enforced decision adds `RateLimit-Limit`, `RateLimit-Remaining` and
   `RateLimit-Reset`.
 - **Empty bucket:** `429`, `Content-Type: application/problem+json`, `Retry-After`, body

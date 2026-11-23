@@ -1,6 +1,6 @@
 # CSRF: Stateless Signed Double-Submit with Per-Browser Binding
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Architectural choice retained from Beta-1*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Architectural choice retained from Beta-1; the MAC input is length-prefixed since `0.1.0-beta8`*
 > **Diátaxis quadrant:** Explanation
 > **Tracks:** SEC-01 (option C — stateless HMAC + anonymous SID binding)
 
@@ -21,8 +21,10 @@ A token is now a self-validating opaque value. The wire format, before base64url
 where
 
 ```
-hmac = HMAC-SHA256(nonce || expiresAt || id || sessionId, secret)
+hmac = HMAC-SHA256(nonce || expiresAt || len(id) || id || sessionId, secret)
 ```
+
+`len(id)` is the byte length of the id as a 4-byte big-endian `uint32`. Two variable-length fields sit side by side in the MAC input, and the length prefix fixes where the first one ends: each `(id, sessionId)` pair feeds the MAC a distinct byte string, so a token is bound to exactly one pair. This is the usual rule for MACing several fields: encode them so the concatenation can be split back one way only.
 
 Two pieces of context are folded into the HMAC payload:
 
@@ -33,7 +35,7 @@ Validation, in `Waffle\Commons\Security\Csrf\CsrfTokenManager::validate()`:
 
 1. base64url-decode and length-check (`56 bytes` exactly);
 2. reject if the embedded `expiresAt` is in the past (zero means non-expiring);
-3. recompute the HMAC over `(nonce || expiresAt || id || sessionId)` with the server secret;
+3. recompute the HMAC over `(nonce || expiresAt || len(id) || id || sessionId)` with the server secret;
 4. compare with the candidate HMAC via `hash_equals()` — constant time.
 
 No database, no Redis, no PSR-16 lookup.
