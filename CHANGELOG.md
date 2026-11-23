@@ -34,6 +34,10 @@ Released in lockstep with the Waffle Commons umbrella tag.
   middleware's own check stays a 32-byte length floor. `reference/pipeline.md`, `reference/telemetry.md`,
   `how-to/run-on-kubernetes.md`, `how-to/enable-telemetry-and-metrics.md`, the observability explanation and the
   first-async tutorial (§5–§7) follow.
+- `reference/utils.md`, stamped `0.1.0-beta8`, documents the shared helpers: `Security\KeyMaterial` (`decode()`,
+  `isStrong()`, `rule()`, hex read before base64, the all-digit key case), `Codec\Base64Url`, `Http\DefaultPort`,
+  `Error\ErrorCapture` and `CapturedError`, and `Assert::parseCidr()` / `packedInCidr()`; `reference/http.md` records
+  that `TrustedProxyClientIpResolver` parses its list through them (decimal-digit prefixes only, `/08` = `/8`).
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config

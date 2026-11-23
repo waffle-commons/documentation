@@ -139,7 +139,8 @@ final readonly class TrustedProxyClientIpResolver implements ClientIpResolverInt
     /**
      * @param list<string> $trustedProxies Proxy addresses or CIDR ranges (`10.0.0.0/8`, `fd00::/8`).
      *
-     * @throws InvalidArgumentException When an entry is neither an IP address nor a CIDR range.
+     * @throws InvalidArgumentException When an entry is neither an IP address nor a CIDR range (a
+     *         Waffle\Commons\Utils\Exception\ValidationException, from Assert::parseCidr()).
      */
     public function __construct(array $trustedProxies = []);
 
@@ -155,6 +156,10 @@ final readonly class TrustedProxyClientIpResolver implements ClientIpResolverInt
 - A malformed hop stops the walk and `REMOTE_ADDR` is returned rather than a guess. No `REMOTE_ADDR`, or
   one that is not an IP address: `null`.
 - IPv4 and IPv6 alike; a CIDR range matches only addresses of its own family.
+- **Parsing** (*since `0.1.0-beta8`*). Each entry goes through utils' `Assert::parseCidr()` once, at construction,
+  and each hop through `Assert::packedInCidr()` ([utils.md](utils.md#methods)). The prefix is ASCII decimal digits
+  only, as everywhere else in the framework: `10.0.0.0/08` reads as `/8`, while `10.0.0.0/+8`, `"10.0.0.0/8 "` (a
+  trailing space), an empty prefix or one above the family's bit length refuse construction. Entries are not trimmed.
 
 ## `ResponseEmitter` — emitting a PSR-7 Response
 

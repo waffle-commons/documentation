@@ -1,6 +1,6 @@
 # Utils Reference (`waffle-commons/utils`)
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; New: the DTO shape reader (`DtoShapeReader`) & a PSR-20 clock (`SystemClock`)
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; New: the key-material rule (`KeyMaterial`), the shared codecs and error capture (`Base64Url`, `DefaultPort`, `ErrorCapture`), CIDR parsing (`Assert::parseCidr()`)
 
 Pure-function helper services used across the ecosystem. No I/O. No state across calls. The package is the ecosystem's lightweight standard library — small enough that every consumer can require it without bloat.
 
@@ -15,6 +15,10 @@ Pure-function helper services used across the ecosystem. No I/O. No state across
 | `Waffle\Commons\Utils\Validation\AssertValidator` | Injectable `ValidatorInterface` (DX-05) wrapping the static `Assert` facade: runs a `SelfValidatingInterface` object's `assertValid()` and converts the first thrown violation into a `ValidationResult` (with `Violation` entries). Mockable in tests. |
 | `Waffle\Commons\Utils\Dto\Shape\DtoShapeReader` | Reads the shape of a `#[Dto]` class at build time — the keys it accepts and emits — for the serializer and the OpenAPI generator (*since `0.1.0-beta7`*). See [below](#dtoshapereader--the-shape-of-a-dto). |
 | `Waffle\Commons\Utils\Clock\SystemClock` | PSR-20 `ClockInterface` on the system time, in a fixed time zone (*since `0.1.0-beta7`*). See [below](#systemclock--psr-20-clock). |
+| `Waffle\Commons\Utils\Security\KeyMaterial` | The one rule for a configured secret (an HMAC or signing key), applied by auth and security (*since `0.1.0-beta8`*). See [below](#keymaterial--the-rule-for-a-configured-secret). |
+| `Waffle\Commons\Utils\Codec\Base64Url` | Unpadded base64url (RFC 4648 §5), strict decode; the one copy the token, cookie and signed-wire paths share (*since `0.1.0-beta8`*). See [below](#base64url--unpadded-base64url). |
+| `Waffle\Commons\Utils\Http\DefaultPort` | The one table of a URI scheme's default port (*since `0.1.0-beta8`*). See [below](#defaultport--a-schemes-default-port). |
+| `Waffle\Commons\Utils\Error\ErrorCapture` | Runs a call with its warnings and notices kept quiet, without `@`, and returns the last one (*since `0.1.0-beta8`*). See [below](#errorcapture--warnings-without-). |
 
 The three `Service\*` classes are `final readonly`. None of them touch superglobals or filesystem state beyond what's passed to them explicitly. `Assert` has its own section below.
 
@@ -105,7 +109,7 @@ The surface is split into four concern families, each a trait composed into `Ass
 | :--- | :--- |
 | `StringAssertionsTrait` | `email`, `uuid`, `length`, `regex`, `notEmpty` |
 | `NumericAssertionsTrait` | `greaterThanOrEqual`, `lessThanOrEqual`, `range`, `positive` |
-| `NetworkAssertionsTrait` | `ip`, `port`, `cidr`, `isPublicIp`, `ipInCidr` |
+| `NetworkAssertionsTrait` | `ip`, `port`, `cidr`, `isPublicIp`, `ipInCidr`, `parseCidr`, `packedInCidr` |
 | `FileAssertionsTrait` | `exists`, `readable`, `writable`, `safePath`, `within` |
 
 ### Methods
@@ -128,6 +132,8 @@ Each *assertion* accepts an optional trailing `?string $message` to override the
 | `cidr(string, ?string): string` | `address/prefix`, family-bounded prefix | trimmed + lower-cased |
 | `isPublicIp(string): bool` | IP is publicly routable (not loopback / RFC 1918 / RFC 4193 / link-local / CGNAT / multicast / reserved) | `bool` — fail-closed: malformed ⇒ `false` |
 | `ipInCidr(string, string): bool` | IP falls inside a CIDR block (family-aware; v4 never matches a v6 block) | `bool` |
+| `parseCidr(string, ?string): array{0: string, 1: int}` | an IP address or `address/prefix`; the prefix is decimal digits only, at most the family's bit length; the value is not trimmed (*since `0.1.0-beta8`*) | the packed network address (`inet_pton()` form, 4 or 16 bytes) and the prefix length; a bare address is a single host (32 or 128) |
+| `packedInCidr(string $packed, string $network, int $prefix): bool` | a packed address lies inside a network `parseCidr()` returned (*since `0.1.0-beta8`*) | `bool` — `false` on a family mismatch or a prefix outside the family's bit length; never throws |
 | `exists(string, ?string): string` | path exists | the safe (trimmed) path |
 | `readable(string, ?string): string` | path readable | the safe (trimmed) path |
 | `writable(string, ?string): string` | path writable | the safe (trimmed) path |
@@ -135,6 +141,20 @@ Each *assertion* accepts an optional trailing `?string $message` to override the
 | `within(string $base, string, ?string): string` | resolved target stays inside the existing `$base` directory | lexically-normalised absolute path |
 
 The file methods first screen each path for the **null-byte injection** vector (`\0`) and for emptiness before touching the filesystem. `safePath()` / `within()` additionally reject **directory traversal** (`../`, `..\`) so user-supplied path fragments cannot escape their intended location (SEC-05). `isPublicIp()` / `ipInCidr()` back the HTTP client's **SSRF** defence (SEC-02) — see [http-client.md](http-client.md).
+
+`parseCidr()` and `packedInCidr()` split the CIDR check in two, so a configured list is parsed once, at
+construction, and each request only compares bytes. The prefix accepts ASCII digits and nothing else: `10.0.0.0/8`
+and `10.0.0.0/08` (prefix 8) parse; `10.0.0.0/+8`, `10.0.0.0/8 ` (a trailing space), `10.0.0.0/` and a prefix
+above 32 (IPv4) or 128 (IPv6) throw `ValidationException`. `ipInCidr()` is built on them and returns `false` for any
+value `parseCidr()` refuses. `http`'s `TrustedProxyClientIpResolver` parses its trusted-proxy list through
+`parseCidr()` ([http.md](http.md#client-ip-behind-trusted-proxies-net-01)).
+
+```php
+use Waffle\Commons\Utils\Assert;
+
+[$network, $prefix] = Assert::parseCidr('10.0.0.0/8');          // once, at boot
+Assert::packedInCidr((string) inet_pton('10.1.2.3'), $network, $prefix); // true, per request
+```
 
 ### Failure: `ValidationException`
 
@@ -324,13 +344,174 @@ final readonly class SystemClock implements ClockInterface
 
 The time zone is fixed at construction — UTC by default, through a `new` expression in the parameter default (PHP 8.1) — instead of being read from the ambient `date.timezone` setting, so the same code yields the same instant in every environment.
 
+## `KeyMaterial` — the rule for a configured secret
+
+*Since `0.1.0-beta8`.* `Waffle\Commons\Utils\Security\KeyMaterial` (`utils/src/Security/KeyMaterial.php`) is the
+single rule every configured HMAC or signing key is judged by. auth applies it in `StaticKeyResolver` (HS-family keys),
+`AuthBridgeSigner`, `AuthBridgeVerifier`, `ApiKeyAuthenticator`, `OauthTransactionCodec` and the `WebAuthnCeremony`
+decoy secret ([auth.md](auth.md#the-key-material-rule)); security applies it in `CsrfTokenManager`
+([security.md](security.md)). The template apps apply it to every secret they read, `METRICS_TOKEN` included.
+
+```php
+namespace Waffle\Commons\Utils\Security;
+
+final readonly class KeyMaterial
+{
+    /** The fewest bytes of key material a secret may carry by default (256 bits). */
+    public const int MIN_BYTES = 32;
+
+    /** The fewest distinct bytes the key material may hold. */
+    public const int MIN_DISTINCT_BYTES = 10;
+
+    /** The length of a byte sequence that may not appear twice. */
+    public const int REPEAT_WINDOW = 8;
+
+    /** The example-value marker refused in any case. */
+    public const string PLACEHOLDER_MARKER = 'changeme';
+
+    /** The bytes the key encodes: hex, then strict canonical base64 or base64url, else the key itself. */
+    public static function decode(#[\SensitiveParameter] string $key): string;
+
+    /** True when the key carries at least `$minBytes` bytes of key material under the rule above. */
+    public static function isStrong(#[\SensitiveParameter] string $key, int $minBytes = self::MIN_BYTES): bool;
+
+    /** The rule as an error message states it, after "weaker than"; it never names the key. */
+    public static function rule(int $minBytes = self::MIN_BYTES): string;
+}
+```
+
+**Decoding.** `decode()` reads the key's bytes in this order:
+
+1. A key made entirely of hex digits, of even length, is hex-decoded.
+2. Otherwise a key whose length is a multiple of 4, in strict canonical base64 or base64url (valid padding, zero
+   unused trailing bits), is base64-decoded.
+3. Any other key counts as its raw bytes.
+
+**The rule.** `isStrong()` is true when the decoded material:
+
+- holds at least `$minBytes` bytes (32 by default);
+- holds at least `MIN_DISTINCT_BYTES` (10) distinct byte values;
+- contains no `REPEAT_WINDOW`-byte (8) sequence twice, overlaps included;
+- contains `changeme` in no letter case, and neither does the key as written.
+
+`random_bytes(32)`, its hex (`openssl rand -hex 32`) and its base64 (`openssl rand -base64 32`) all pass; 32 hex
+characters (16 bytes) do not. The rule judges the key's shape, not its entropy: it refuses the common weak shapes and
+cannot prove a key was drawn at random, so generate keys rather than choose them.
+
+**Hex is read first.** A key made only of the digits `0`–`9`, with an even length, is valid hex and is decoded as
+such: a 64-digit numeric key counts as 32 bytes, all of them in the range `0x00`–`0x99`, and a 40-digit one as only
+20 bytes. A numeric API key therefore needs twice the digits a raw-byte reading would suggest.
+
+`rule()` renders the requirement for an error message, for example `32 bytes of key material (a hex or base64 key
+is decoded first), with at least 10 distinct bytes, no repeated 8-byte sequence and no "changeme" placeholder`. The
+consumers append it to "weaker than" and never put the key itself in the message. Every parameter that receives a key
+is `#[\SensitiveParameter]`, so a stack trace never shows it. The class holds no state.
+
+## `Base64Url` — unpadded base64url
+
+*Since `0.1.0-beta8`.* `Waffle\Commons\Utils\Codec\Base64Url` (`utils/src/Codec/Base64Url.php`) is the one base64url
+codec of the paths that put bytes in a token, a cookie or a signed wire format: CSRF tokens, anonymous session ids,
+JWT, assertions, PKCE and WebAuthn. auth's `Waffle\Commons\Auth\Codec\Base64Url` keeps its name and delegates to it.
+
+```php
+final readonly class Base64Url
+{
+    /** The bytes in unpadded base64url. */
+    public static function encode(string $binary): string;
+
+    /**
+     * The bytes an unpadded (or padded) base64url value encodes, or null on any malformed input: strict mode,
+     * no character is skipped.
+     */
+    public static function decode(string $value): ?string;
+}
+```
+
+## `DefaultPort` — a scheme's default port
+
+*Since `0.1.0-beta8`.* `Waffle\Commons\Utils\Http\DefaultPort` (`utils/src/Http/DefaultPort.php`) is the one table
+of default ports, shared by the PSR-7 URI, the server-request mapper, the outbound HTTP client, CORS origins and the
+credentials allow-list, so they never disagree on whether `https://host:443` and `https://host` are the same origin.
+Schemes compare case-insensitively.
+
+```php
+final readonly class DefaultPort
+{
+    public const int HTTP = 80;
+    public const int HTTPS = 443;
+
+    /** @var array<string, int> The default port of each scheme a URI omits it for. */
+    public const array BY_SCHEME = [
+        'http' => self::HTTP, 'https' => self::HTTPS, 'ftp' => 21, 'gopher' => 70, 'nntp' => 119, 'news' => 119,
+        'telnet' => 23, 'tn3270' => 23, 'imap' => 143, 'pop' => 110, 'ldap' => 389,
+    ];
+
+    /** The scheme's default port from BY_SCHEME, or null for a scheme the table does not hold. */
+    public static function of(string $scheme): ?int;
+
+    /** True when `$port` is the scheme's default port in BY_SCHEME. */
+    public static function isDefault(string $scheme, int $port): bool;
+
+    /** 80 for `http`, 443 for `https`, null for any other scheme. */
+    public static function web(string $scheme): ?int;
+}
+```
+
+`of()` and `isDefault()` read the full table (the schemes a PSR-7 URI omits the port for); `web()` answers only for
+the two schemes an HTTP client or server speaks.
+
+## `ErrorCapture` — warnings without `@`
+
+*Since `0.1.0-beta8`.* `Waffle\Commons\Utils\Error\ErrorCapture` (`utils/src/Error/ErrorCapture.php`) runs a call
+with its PHP warnings and notices kept quiet, without the forbidden `@` operator, and returns what the call returned
+together with the last warning or notice it raised.
+
+```php
+final readonly class ErrorCapture
+{
+    /** The levels kept quiet: the warning and notice family, PHP's and `trigger_error()`'s. */
+    public const int CAPTURED = E_WARNING | E_NOTICE | E_USER_WARNING | E_USER_NOTICE;
+
+    /**
+     * @template T
+     * @param Closure(): T $call
+     * @return array{0: T, 1: ?CapturedError} What the call returned, and the last warning or notice it raised (null when none).
+     */
+    public static function run(Closure $call): array;
+}
+
+final readonly class CapturedError
+{
+    public function __construct(
+        public int $severity,   // the E_* level PHP raised it with
+        public string $message, // the message PHP raised
+    ) {}
+}
+```
+
+```php
+use Waffle\Commons\Utils\Error\ErrorCapture;
+
+[$created, $error] = ErrorCapture::run(static fn(): bool => mkdir($directory, 0o775, true));
+if (!$created && !is_dir($directory)) {
+    throw new RuntimeException(sprintf('Cannot create "%s": %s', $directory, $error?->message ?? 'unknown error'));
+}
+```
+
+- Only the levels in `CAPTURED` are kept quiet. A deprecation, or any other level, is passed on to the error handler
+  that was installed before the call (else PHP's own), so it is never silently eaten.
+- The scoped handler is removed even when the call throws; an exception the call throws is not caught.
+- The return value decides. The captured error lets the caller tell "false because of a warning" from "false as a
+  result", or say why in its own message.
+- The capture lives in the call's own frame: nothing survives it.
+
 ## Worker-mode safety
 
-The three `Service\*` classes are `final readonly` with no constructor parameters and no instance state; `Assert` and its traits declare no properties at all and expose only `static` methods. Either way nothing survives a request — safe to share across worker requests, and in fact intended to be reused. `DtoShapeReader` is `final readonly` with no state and reflects on every call; `SystemClock`'s only field is its readonly time zone, and every `now()` reads the time again.
+The three `Service\*` classes are `final readonly` with no constructor parameters and no instance state; `Assert` and its traits declare no properties at all and expose only `static` methods. Either way nothing survives a request — safe to share across worker requests, and in fact intended to be reused. `DtoShapeReader` is `final readonly` with no state and reflects on every call; `SystemClock`'s only field is its readonly time zone, and every `now()` reads the time again. `KeyMaterial`, `Base64Url`, `DefaultPort` and `ErrorCapture` are `final readonly` classes of static methods with no properties; `ErrorCapture`'s handler lives only for the duration of one `run()`.
 
 ## What's deliberately *not* here
 
-- **HTTP helpers** — those live in `waffle-commons/http`.
+- **HTTP helpers** — those live in `waffle-commons/http`. `DefaultPort` is the one exception: a constant table several components must agree on, with no message handling.
 - **Generic string / array manipulation** — PHP's standard library plus a recent runtime makes it unnecessary. (Input *validation & cleansing* is the deliberate exception — see [`Assert`](#assert--input-validation--cleansing).)
 - **Container interaction** — DI is `waffle-commons/container`'s job.
 - **Logging** — `waffle-commons/log`.
