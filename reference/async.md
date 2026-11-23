@@ -1,12 +1,12 @@
 # Async Reference (`waffle-commons/async`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Fiber-based finish-request deferral (ASYNC-01, RFC-015)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Fiber-based finish-request deferral (ASYNC-01, RFC-015); bounded drain rounds*
 > **Requires:** PHP 8.5+, `psr/log`. Depends only on `waffle-commons/contracts`.
 > **Companion:** the concurrent HTTP fan-out (ASYNC-02) ships in `waffle-commons/http-client` — see the [HTTP Client reference](http-client.md); both halves are summarised here because they share the RFC-015 async surface.
 
-A bounded, worker-safe runner that lifts short post-response work — mail delivery, webhook fan-out, audit writes — out of the user-perceived latency path. Tasks deferred during a request run **after the response is flushed to FrankenPHP but before the worker accepts its next request**, each inside its own native `Fiber` for failure isolation. This is *finish-request deferral*, **not** background processing: the work runs on the same single worker thread, sequentially, under a hard per-request budget.
+A bounded, worker-safe runner that lifts short post-response work — mail delivery, webhook fan-out, audit writes — out of the user-perceived latency path. Tasks deferred during a request run **after the response is flushed to FrankenPHP but before the worker accepts its next request**, each inside its own native `Fiber`, under a `try`/`catch` that contains its failure. This is *finish-request deferral*, **not** background processing: the work runs on the same single worker thread, sequentially, under a hard per-request budget.
 
-For the architectural reasoning (why a Fiber is an isolation boundary and not a thread, why the budget is a tripwire), see [Explanation: Finish-Request Deferral & Concurrent Fan-Out](../explanation/async-finish-request-deferral.md).
+For the architectural reasoning (what the Fiber does and does not give you, why the budget is a tripwire), see [Explanation: Finish-Request Deferral & Concurrent Fan-Out](../explanation/async-finish-request-deferral.md).
 
 ## Contracts (`waffle-commons/contracts`)
 
@@ -24,7 +24,7 @@ public function reset(): void;                             // (from ResettableIn
 ```
 
 - `defer()` enqueues a task to run at finish-request time; it throws `DeferralBudgetExceededExceptionInterface` when the per-request budget is exhausted — the signal to move the workload to a real queue.
-- `run()` drains and executes every pending task, each in its own `Fiber`, isolating per-task failures so one failing task cannot abort the rest. The model is cooperative (no preemptive timeout): tasks are expected to run to completion.
+- `run()` drains and executes every pending task, each in its own `Fiber`, catching per-task failures so one failing task cannot abort the rest. The model is cooperative (no preemptive timeout): tasks are expected to run to completion.
 
 ### `Waffle\Commons\Contracts\Async\DeferredTaskInterface`
 
@@ -49,25 +49,30 @@ A thrown `\Throwable` from `run()` is caught and isolated by the runner. Long-ru
 `final` implementation of `TaskRunnerInterface` and `ResettableInterface` (declared **directly**, as `igor-php` requires).
 
 ```php
-public const int DEFAULT_BUDGET = 64;
+final class DeferredTaskRunner implements TaskRunnerInterface, ResettableInterface
+{
+    public const int DEFAULT_BUDGET = 64;
+    public const int MAX_ROUNDS = 8;
 
-public function __construct(
-    int $budget = self::DEFAULT_BUDGET,             // hard ceiling on tasks deferred per request (>= 1)
-    LoggerInterface $logger = new NullLogger(),     // PSR-3; receives per-task failure/abandon logs
-);
+    public function __construct(
+        private readonly int $budget = self::DEFAULT_BUDGET,          // hard ceiling on tasks deferred per request (>= 1)
+        private readonly LoggerInterface $logger = new NullLogger(),  // PSR-3; receives per-task failure/abandon logs
+    );
 
-public function defer(DeferredTaskInterface $task): void; // throws DeferralBudgetExceededException at the ceiling
-public function run(): void;                               // snapshot, clear, then drain each task in its own Fiber
-public function pending(): int;
-public function reset(): void;                             // worker reset: empty the pending queue
+    public function defer(DeferredTaskInterface $task): void; // throws DeferralBudgetExceededException at the ceiling
+    public function run(): void;                               // drain in rounds, each task in its own Fiber
+    public function pending(): int;
+    public function reset(): void;                             // worker reset: empty the queue, zero the accepted count
+}
 ```
 
 - **Budget guard.** A `$budget` below `1` throws `InvalidBudgetException` at construction (a budget that rejects every deferral is a programming error). The `DEFAULT_BUDGET` is `64`.
-- **`defer()`** appends to a request-scoped `list<DeferredTaskInterface>`; once `pending() >= $budget` it throws `DeferralBudgetExceededException` rather than enqueuing.
-- **`run()`** snapshots the queue and clears it *before* draining, so a task that itself defers another task cannot grow the queue being drained, and the queue is empty even if the drain throws. Each task is then executed via an isolated `Fiber`.
+- **`defer()`** appends to a request-scoped `list<DeferredTaskInterface>` and counts the deferral. The budget is **one ceiling per request**: once `$budget` deferrals have been accepted since the last `reset()`, counting those made while `run()` drains, it throws `DeferralBudgetExceededException` rather than enqueuing. A request therefore runs at most `$budget` deferred tasks in all, whatever `pending()` reads at the time.
+- **`run()`** drains in rounds. Each round snapshots the queue and clears it *before* running it, so a task that defers another task does not grow the round being drained: the new task runs in the next round. After `MAX_ROUNDS` (8) rounds, any task still pending is reported in one `warning` log and left for `reset()` to discard. Each task runs in its own `Fiber`.
 - **Fiber lifecycle (per task).** The runner `start()`s the task's Fiber; if it is not terminated it is `resume()`d **exactly once** (the single cooperative resume — there is no scheduler loop). If it is *still* not terminated it is **abandoned with a `warning`** log (`… still suspended after its single cooperative resume … move long-running work to a real queue`). The Fiber is then force-destroyed (`unset`) inside the same `try`, so a throwing destructor/`finally` is caught and logged, not detonated as a fatal that would abort sibling tasks.
-- **Failure isolation.** Any `\Throwable` from a task is caught and logged at `error` level (`Deferred task "{task}" failed: {message}`, with the exception attached) using `DeferredTaskInterface::name()` as the label; siblings continue.
-- **`reset()`** empties the pending queue — the only request-scoped state — so deferred work never bleeds across the FrankenPHP worker boundary.
+- **Failure containment.** Any `\Throwable` from a task is caught and logged at `error` level (`Deferred task "{task}" failed: {message}`, with the exception attached) using `DeferredTaskInterface::name()` as the label; siblings continue. A task whose `name()` itself throws is labelled by its class name, so it cannot drop the tasks behind it. The containment comes from the `try`/`catch`: the Fiber shares the heap, the globals and the object graph with the caller, and is not an isolation boundary. What it adds is that a task may call `Fiber::suspend()` once without a `FiberError`.
+- **No timeout.** PHP cannot interrupt a running task; a task runs until it returns, throws or suspends a second time. Keep deferred tasks short.
+- **`reset()`** empties the pending queue and zeroes the accepted count — the only request-scoped state — so deferred work and the budget never bleed across the FrankenPHP worker boundary.
 
 ## Exceptions (`Waffle\Commons\Async\Exception\…`)
 
@@ -76,7 +81,7 @@ Both implement a contracts interface so callers catch deferral failures without 
 | Class | Extends / implements | Raised when |
 | :--- | :--- | :--- |
 | `Exception\DeferralBudgetExceededException` | `\RuntimeException` → `DeferralBudgetExceededExceptionInterface` | A request defers past its budget. Message: *"Per-request deferral budget of N task(s) exceeded; move this workload to a queue or broker."* Exposes `budget(): int`. |
-| `Exception\InvalidBudgetException` | `\InvalidArgumentException` → `AsyncExceptionInterface` | The runner is constructed with a budget below `1`. Message: *"A deferral budget must allow at least one task, got N."* Exposes `budget(): int`. |
+| `Exception\InvalidBudgetException` | `\InvalidArgumentException` → `AsyncExceptionInterface` | The runner is constructed with a budget below `1`. Message: *"A deferral budget must allow at least one task, got N."* Exposes `public readonly int $budget`. Its `budget(): int` method is **deprecated since `0.1.0-beta8`** and removed in `1.0.0-RC1`: read the property. |
 
 ## Finish-request wiring (kernel package)
 
@@ -118,7 +123,7 @@ The concrete `Waffle\Commons\HttpClient\Promise\Promise` (`final`, marked `#[Wor
 
 ## Worker-safety contract
 
-`DeferredTaskRunner`'s pending queue is the only request-scoped state, recyclable via `reset()`; the contracts, exceptions, and `DeferredTaskInterface` implementations are stateless / immutable, so the component passes the `igor-php` worker-mode audit with zero findings. On the fan-out side the per-promise `Promise` is the only mutable object and is a transient per-request value (marked `#[WorkerSafe]`), minted fresh per call and discarded once settled. No async state ever crosses the FrankenPHP worker boundary.
+`DeferredTaskRunner`'s pending queue and its count of accepted deferrals are the only request-scoped state, both cleared by `reset()`; the contracts, exceptions, and `DeferredTaskInterface` implementations are stateless / immutable, so the component passes the `igor-php` worker-mode audit with zero findings. On the fan-out side the per-promise `Promise` is the only mutable object and is a transient per-request value (marked `#[WorkerSafe]`), minted fresh per call and discarded once settled. No async state ever crosses the FrankenPHP worker boundary.
 
 ## Quick example
 
@@ -161,4 +166,4 @@ public function placeOrder(TaskRunnerInterface $runner): ResponseInterface
 
 For the integrator's recipe (wiring, the budget, when to reach for a real queue, and the fan-out variant) see [How to: Defer Post-Response Work](../how-to/defer-post-response-work.md).
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*

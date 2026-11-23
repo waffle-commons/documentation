@@ -30,17 +30,19 @@ The user-perceived latency is the time-to-flush; the deferred work is paid for o
 
 This buys latency, not throughput. While the worker drains deferred tasks it is **not** serving the next request. That is the whole reason the budget below exists.
 
-## Fibers are an isolation boundary, not a thread pool
+## A Fiber is a call frame, not a thread pool or an isolation boundary
 
 Each task runs inside its own native PHP `Fiber`. It is easy to misread that as "the task runs on a background thread" — it does not. **A Fiber is cooperative, single-threaded execution.** There is exactly one OS thread; the Fiber is a suspendable call frame on it, nothing more. Two deferred tasks never run *simultaneously*; they run one after another, on the worker thread, during finish-request.
 
-So why a Fiber at all, if not for parallelism? **Failure isolation.** The runner wraps each task's entire Fiber lifecycle — start, the single cooperative resume, and its destruction — in a `try`/`catch`. A task that throws is logged and contained; its siblings still run, and the finish-request teardown still completes. Without the Fiber boundary one bad webhook would abort the audit write queued behind it and could break the worker's reset cascade.
+Nor is it an isolation boundary. The Fiber shares the heap, the globals and the object graph with the code that started it: a task that mutates a shared service changes it for every task after it. **Failure containment comes from the `try`/`catch`**, not from the Fiber. The runner wraps each task's entire Fiber lifecycle — start, the single cooperative resume, and its destruction — in that `try`/`catch`, so a task that throws is logged and contained; its siblings still run, and the finish-request teardown still completes. Even a task whose `name()` throws is labelled by its class name rather than dropping the tasks behind it.
+
+So why a Fiber at all? It lets a task call `Fiber::suspend()` without a `FiberError`, and it keeps the destruction of an abandoned, still-suspended task inside the same `try`, where a throwing destructor or `finally` block is caught instead of surfacing as a fatal error. Nothing bounds a task's running time: PHP cannot interrupt a call that blocks, which is one more reason a deferred task must be short.
 
 The model is deliberately **not** a scheduler. `run()` starts a task's Fiber and, if it suspends, resumes it exactly once so a task that yields a single time can still finish. A task still suspended after that one resume is *abandoned with a warning* — the runner does not pump a loop waiting for long work to complete. That is by design: heavy or long-running work does not belong here at all.
 
 ## The budget is a hard ceiling, on purpose
 
-`defer()` is bounded. Each request may queue at most `DeferredTaskRunner::DEFAULT_BUDGET` (64) tasks; the 65th throws `DeferralBudgetExceededException`, whose message says exactly what to do — *move this workload to a queue or broker*. A non-positive budget is itself a programming error and is rejected eagerly at construction with `InvalidBudgetException`, mirroring the data-layer connection pools' "must allow at least one" guard.
+`defer()` is bounded. Each request may defer at most `DeferredTaskRunner::DEFAULT_BUDGET` (64) tasks, counting the ones deferred by other tasks while the queue drains; the 65th throws `DeferralBudgetExceededException`, whose message says exactly what to do — *move this workload to a queue or broker*. A non-positive budget is itself a programming error and is rejected eagerly at construction with `InvalidBudgetException`, mirroring the data-layer connection pools' "must allow at least one" guard.
 
 The ceiling is not a safety valve you are meant to tune ever upward. It is a tripwire. If a request routinely wants to defer dozens of tasks, the work is not "short post-response work" any more — it is a batch job, and a batch job belongs on a real queue with its own worker, retries, and dead-lettering (the Beta-6 `waffle-commons/queue` boundary, RFC-015 §future). Finish-request deferral trades worker throughput for perceived latency; the budget keeps that trade small and visible.
 
@@ -48,7 +50,7 @@ Tasks must be **self-contained, bounded, and worker-safe**: a `DeferredTaskInter
 
 ## Worker safety: one piece of state, explicitly recyclable
 
-The runner's only request-scoped state is the pending queue. It implements `ResettableInterface` **directly** (igor-php requires the direct declaration, not a transitive one) and the kernel empties it on every worker iteration, so deferred work queued in request N can never bleed into request N+1. `run()` snapshots the queue and clears it before draining, so a task that itself defers another task cannot grow the queue being drained, and the queue is empty even if the drain throws. The `DeferredTaskFlushListener` additionally wraps the whole drain in a catch-all: terminate runs after the response is emitted, so a throwable escaping the drain cannot reach the client — it would only corrupt teardown, so it is logged and swallowed.
+The runner's only request-scoped state is the pending queue and the count of deferrals it has accepted. It implements `ResettableInterface` **directly** (igor-php requires the direct declaration, not a transitive one) and the kernel empties it on every worker iteration, so deferred work queued in request N can never bleed into request N+1. `run()` drains in rounds: each round snapshots the queue and clears it first, so a task that defers another task does not grow the round being drained; the new task runs in the next round. After `MAX_ROUNDS` (8) rounds, anything still pending is logged as a warning and dropped at reset, so a task that keeps deferring new work cannot hold the worker. Because the budget counts every deferral of the request, the rounds never let a request run more than its budget. The `DeferredTaskFlushListener` additionally wraps the whole drain in a catch-all: terminate runs after the response is emitted, so a throwable escaping the drain cannot reach the client — it would only corrupt teardown, so it is logged and swallowed.
 
 ## ASYNC-02: real concurrency, where it actually exists
 
@@ -65,4 +67,4 @@ This is genuine concurrency because libcurl waits on all the sockets at once —
 
 ASYNC-01 (sequential, on-worker, post-response) and ASYNC-02 (concurrent, outbound, in-request) solve different problems and ship in different components — `waffle-commons/async` and `waffle-commons/http-client` respectively — joined only through contracts (`Contracts\Async\*`, `Contracts\HttpClient\*`). Neither is a substitute for a message queue: deferral is for short work you want *off* the response path, fan-out is for I/O you want resolved *together*. When you need durability, retries, or work that outlives the request, that is the queue's job, not theirs.
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*

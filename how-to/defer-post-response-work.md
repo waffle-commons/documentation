@@ -7,9 +7,9 @@
 > be reachable — see [Secure a controller](secure-a-controller.md).
 
 
-Some work in a handler does not change the response: a confirmation mail, an audit row, a webhook fan-out. Waffle's `waffle-commons/async` component (ASYNC-01, RFC-015) lets you run that work **after the response has been flushed to the client but before the worker accepts its next request**, so the user never waits for it. Each task runs in its own isolated `Fiber`, under a bounded per-request budget.
+Some work in a handler does not change the response: a confirmation mail, an audit row, a webhook fan-out. Waffle's `waffle-commons/async` component (ASYNC-01, RFC-015) lets you run that work **after the response has been flushed to the client but before the worker accepts its next request**, so the user never waits for it. Each task runs in its own `Fiber` under a `try`/`catch`, within a bounded per-request budget.
 
-> **This is finish-request deferral, not a background queue.** Tasks run sequentially on the same single worker thread — a `Fiber` is a cooperative isolation boundary, not a background thread. Keep deferred tasks *short*. For durable, retryable, or long-running work, use a real queue (the budget below is the tripwire that tells you when you have crossed that line).
+> **This is finish-request deferral, not a background queue.** Tasks run sequentially on the same single worker thread — a `Fiber` is a cooperative call frame on that thread, not a background thread and not an isolation boundary. Keep deferred tasks *short*. For durable, retryable, or long-running work, use a real queue (the budget below is the tripwire that tells you when you have crossed that line).
 
 ## 1. Write a deferred task
 
@@ -122,7 +122,8 @@ try {
 ## How it works
 
 - The FrankenPHP worker emits the response, then runs a finish-request phase before looping. `DeferredTaskFlushListener` hangs on `TerminateEvent` and calls `TaskRunnerInterface::run()` there.
-- `run()` snapshots and clears the queue, then runs each task inside its own native `Fiber`. The Fiber is an **isolation boundary**, not a thread: tasks run one after another on the single worker thread. A throwing task is logged at `error` level and skipped; siblings still run.
+- `run()` drains the queue in rounds: each round snapshots and clears it, then runs each task inside its own native `Fiber`. A task deferred while a round runs waits for the next round, up to `DeferredTaskRunner::MAX_ROUNDS` (8); whatever is still pending after the last round is logged as a warning and discarded at reset. The budget counts every deferral of the request, across rounds, so a request runs at most `$budget` tasks in all.
+- Tasks run one after another on the single worker thread. A throwing task is logged at `error` level and skipped; siblings still run. That containment comes from the runner's `try`/`catch`: the Fiber shares the heap and the object graph with the rest of the worker, so a task that mutates shared state still affects the tasks after it. No timeout applies: a task runs until it returns.
 - The runner is cooperative, with no scheduler: a task that suspends is resumed exactly once, and if it is still suspended afterwards it is abandoned with a warning. Long work does not belong here.
 - After the drain, the kernel calls `reset()` on the runner (and every other request-scoped service), so the worker starts the next request with an empty queue (`wfl igor` 0 KO).
 
@@ -160,6 +161,6 @@ public function fanOut(ConcurrentClientInterface $client, RequestFactoryInterfac
 
 For a single non-blocking request, `$client->promise($request)` returns a `PromiseInterface`; call `wait()` when you need the response (or register `then()` / `catch()` settle callbacks). The same SSRF guard and 1 s/10 s timeout ceilings apply to every fanned-out transfer — concurrency never widens the SSRF surface. This is happening *inside* the request (not deferred), and it is still single-threaded: libcurl multiplexes the sockets, it does not spawn threads.
 
-See the [async reference](../reference/async.md) for the full API and the [explanation](../explanation/async-finish-request-deferral.md) for why a Fiber is an isolation boundary and not a thread pool.
+See the [async reference](../reference/async.md) for the full API and the [explanation](../explanation/async-finish-request-deferral.md) for what the Fiber does and does not give you, and why it is not a thread pool.
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*

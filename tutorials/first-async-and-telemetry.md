@@ -109,7 +109,7 @@ curl -sk -w '\ntime_total: %{time_total}s\n' https://localhost/reports/run
 {"deferred":true,"pending":1}
 ```
 
-— even though the task sleeps for a full second. Roughly one second **later**, the `[report] built after the response was sent: daily-…` line appears in your log terminal. That is the whole feature in one observation: the client got its answer, *then* the worker did the deferred work in an isolated `Fiber`, and only afterwards accepted its next request.
+— even though the task sleeps for a full second. Roughly one second **later**, the `[report] built after the response was sent: daily-…` line appears in your log terminal. That is the whole feature in one observation: the client got its answer, *then* the worker did the deferred work in its own `Fiber`, and only afterwards accepted its next request.
 
 Three rules keep this honest:
 
@@ -205,7 +205,7 @@ curl -sk -H "Authorization: Bearer <your-token>" https://localhost/waffle-metric
 
 - The full deferral recipe (wiring by hand, budget handling, concurrent HTTP fan-out): [How-To: Defer Post-Response Work](../how-to/defer-post-response-work.md)
 - Distributed tracing with the OpenTelemetry bridge, and instrumenting the cache: [How-To: Enable Telemetry and Metrics](../how-to/enable-telemetry-and-metrics.md)
-- Why a Fiber is an isolation boundary, not a thread: [Explanation: Finish-Request Deferral](../explanation/async-finish-request-deferral.md)
+- What the Fiber does, and why it is not a thread: [Explanation: Finish-Request Deferral](../explanation/async-finish-request-deferral.md)
 - Why the SDK never enters the core: [Explanation: Contract-First Observability](../explanation/observability-telemetry.md)
 
 > *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
