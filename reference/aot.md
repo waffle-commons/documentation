@@ -1,6 +1,6 @@
 # AOT Compilation Reference (Beta-5)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Ahead-of-Time container + route compilation (AOT-01 / AOT-02, RFC-019)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Ahead-of-Time container + route compilation (AOT-01 / AOT-02, RFC-019); write-protected artefacts, trie format 2*
 > **Spans:** `waffle-commons/contracts`, `waffle-commons/console`, `waffle-commons/routing`, `waffle-commons/waffle`.
 
 Build-time Ahead-of-Time compilation for FrankenPHP's resident worker. Two independent artifacts — a reflection-free **compiled container** and a serialised **route trie** — are produced by explicit CLI commands and consumed only when `WAFFLE_AOT=1`, with a transparent reflection fallback on any miss. The compiled container is proven structurally identical to the runtime container by a snapshot test (deep-equal, FQCN-normalised — not instance identity).
@@ -50,7 +50,9 @@ final class CompiledContainer implements \Waffle\Commons\Contracts\Container\Com
     private const array INLINED = [ /* id => true membership map */ ];
     private array $instances = [];                  // fast path over the runtime memo, for the INLINED singletons ONLY
 
-    public function __construct(private readonly \Waffle\Commons\Container\Container $runtime) {}
+    public function __construct(
+        private readonly \Waffle\Commons\Contracts\Container\ContainerInterface $runtime,
+    ) {}
 
     public function get(string $id): mixed;          // non-INLINED ids delegate to $this->runtime BEFORE the memo check; inlined ids are built (a match($id) of literal `new …`) through $this->runtime->memoise()
     public function has(string $id): bool;           // → $this->runtime->has($id)
@@ -60,6 +62,8 @@ final class CompiledContainer implements \Waffle\Commons\Contracts\Container\Com
 ```
 
 The memo holds **only the inlined services** — `get()` guards on the `self::INLINED` membership map and delegates every non-inlined id (closures, pre-built objects, passthroughs) to the runtime container *without* memoising it locally, so a resettable passthrough resets exactly once per request (the runtime memo stays its single owner). An inlined id is built through the runtime container's `memoise()`, so the runtime memo holds it too, and `reset()` simply delegates: the runtime's cascade resets each service implementing `Waffle\Commons\Contracts\Service\ResettableInterface` exactly once. Nothing ever **evicts** the memo: identity persists for the worker's lifetime, exactly like the runtime container's own `reset()`. When no definition is inlinable the memo is omitted entirely. No new cross-request state is introduced (`igor-php` clean).
+
+The constructor is typed on the contracts' `ContainerInterface` (*since `0.1.0-beta8`*), so it accepts the container the kernel actually hands it, the `SecureContainer` decorator over the runtime container. Over a container other than the `$runtimeContainer` class it was compiled against, the generated `get()` delegates every id to that container, so the decorator's own checks still run. An artefact compiled before `0.1.0-beta8` was typed on the concrete container and never loaded under the kernel (the loader fell back to reflection): run `container:compile` again.
 
 One instance per id (since 0.1.0-beta7): because the compiled `get()` memoises an inlined id in the runtime container, a closure factory or runtime-autowired passthrough that resolves the same id gets the same instance, whichever side resolved it first. In Beta-6 such an id existed once per memo, an accepted constraint that is now lifted. The runtime container class must therefore provide `memoise(string $id, Closure $build)` (see [`reference/container`](container.md#beyond-the-interface--memoise)), and the compiler refuses one without it when any definition is inlinable. An artefact compiled before 0.1.0-beta7 keeps the old behaviour until `container:compile` runs again. Graph parity is structural (FQCN-normalised deep-equality).
 
@@ -77,7 +81,7 @@ public function __construct(
 );
 ```
 
-Runs the compiler over the wired container and writes the generated class to disk. Default artifact path **`var/cache/CompiledContainer.php`**, overridable with the positional `artifact-path` argument; the target directory is created (`0775`) if absent. Returns `ExitCode::SUCCESS` (`0`) on success, `ExitCode::CONFIG` (`78`) when the directory or file cannot be written, and `ExitCode::FAILURE` (`1`) when compilation throws (the error goes to stderr).
+Runs the compiler over the wired container and writes the generated class to disk, atomically (utils' `AtomicFile`: a worker booting during the write reads the previous artefact). Default artifact path **`var/cache/CompiledContainer.php`**, overridable with the positional `artifact-path` argument, which `bin/waffle` honours (*since `0.1.0-beta8`*); the target directory is created (`0775`) if absent. Point it at the path `waffle.paths.compiled_container` names (see the loader below). Returns `ExitCode::SUCCESS` (`0`) on success, `ExitCode::CONFIG` (`78`) when the directory or file cannot be written, and `ExitCode::FAILURE` (`1`) when compilation throws (the error goes to stderr).
 
 ## Kernel fast-path loader — `Waffle\Factory\CompiledContainerLoader`
 
@@ -90,9 +94,10 @@ public const string DEFAULT_CLASS = 'Waffle\\Generated\\CompiledContainer';
 public const string REBUILD_COMMAND = 'bin/waffle container:compile';
 
 public function __construct(
-    string $artifactPath,
-    string $compiledClass = self::DEFAULT_CLASS,
-    LoggerInterface $logger = new NullLogger(),
+    private string $artifactPath,
+    private string $compiledClass = self::DEFAULT_CLASS,
+    private LoggerInterface $logger = new NullLogger(),
+    private bool $requireWriteProtected = false,
 );
 
 public function load(ContainerInterface $runtime): ContainerInterface;
@@ -102,9 +107,12 @@ public function load(ContainerInterface $runtime): ContainerInterface;
 
 1. `WAFFLE_AOT` is set to an on-value — one of `1`, `true`, `on`, `yes` (case-insensitive). Any other value, or an unset variable, keeps the reflection path.
 2. The artifact file exists at `$artifactPath`.
-3. `require_once`-ing it defines `$compiledClass`, the class implements `CompiledContainerInterface`, and `new $compiledClass($runtime)` constructs without throwing.
+3. With `$requireWriteProtected`, neither the artifact nor its directory is writable by the running process (checked **before** the file is included).
+4. `require_once`-ing it defines `$compiledClass`, the class implements `CompiledContainerInterface`, and `new $compiledClass($runtime)` constructs without throwing.
 
-On **any** miss — disabled, missing/corrupt artifact, wrong class, construction failure — it logs a `warning()` and returns `$runtime` **unchanged** (RFC-019 mandatory fallback). On a **successful** load it logs a prominent `warning()` that the artifact is *not* validated against the current code and **must** be regenerated with `bin/waffle container:compile` after any code change (AOT-04 — no fingerprinting by design). The loader depends only on the container contract; the generated class composes the concrete `Container` internally.
+**Where the kernel looks, and the write-protection rule** (*since `0.1.0-beta8`*). `AbstractKernel` reads the artifact path from `waffle.paths.compiled_container` (absolute, or relative to the application root), else `DEFAULT_ARTIFACT`, and passes `requireWriteProtected: true` in every environment except `dev` and `test`. In production the loader therefore refuses an artifact the worker could rewrite, such as one under the writable `var/` directory, logs a warning and boots on the reflection container. Compile the artifact at image build into a directory owned by another user than the worker (for example root-owned, outside any `var/` tmpfs) and set `waffle.paths.compiled_container` to it. The application root comes from `waffle.paths.root`, else the `APP_ROOT` constant; with neither, the boot throws `InvalidConfigurationException`.
+
+On **any** miss — disabled, missing/corrupt/writable artifact, wrong class, construction failure — it logs a `warning()` and returns `$runtime` **unchanged** (RFC-019 mandatory fallback). On a **successful** load it logs a prominent `warning()` that the artifact is *not* validated against the current code and **must** be regenerated with `bin/waffle container:compile` after any code change (AOT-04 — no fingerprinting by design). The loader depends only on the container contract; the generated class composes the concrete `Container` internally.
 
 ## Route trie — `Waffle\Commons\Routing\Trie\RouteTrie`
 
@@ -113,25 +121,32 @@ On **any** miss — disabled, missing/corrupt artifact, wrong class, constructio
 ```php
 namespace Waffle\Commons\Routing\Trie;
 
-public static function build(array $routes): self;          // list<MatchedRoute>, priority-sorted
-public static function fromArray(array $data): self;        // rehydrate from toArray()
-public function toArray(): array;                           // flatten to a plain nested array
-public function match(string $method, string $path): ?MatchedRoute; // null on path miss; throws MethodNotAllowedException on method-only mismatch
+final class RouteTrie
+{
+    public const int FORMAT = 2;                                 // version of the toArray() layout
+
+    public static function build(array $routes): self;          // list<MatchedRoute>, priority-sorted
+    public static function isCompatible(array $data): bool;     // a well-formed artifact of the current format?
+    public static function fromArray(array $data): self;        // rehydrate; throws IncompatibleRouteTrieException
+    public function toArray(): array;                           // array{format: int, root: TrieNode}
+    public function match(string $method, string $path): ?MatchedRoute; // null on path miss; throws MethodNotAllowedException on method-only mismatch
+}
 ```
 
-- Routes index by path segment: a literal segment is a `static` key; a `{name}` / `{name:constraint}` segment is the single dynamic child; a `{name:.*}`-style segment (a constraint that can span `/`) is a catch-all leaf consuming the path remainder.
+- Routes index by path segment, the route path and the request path both split on every `/` (a trailing, leading or doubled slash is an empty segment, so `/users/` does not match `/users`): a literal segment is a `static` key; a segment that is exactly one placeholder whose constraint cannot match `/` (`{id}`, `{id:\d+}`) is a dynamic edge, one per distinct placeholder, checked against its own constraint; anything else (a placeholder inside a segment, a constraint that can span `/` such as `{path:.*}`) stops the indexing, and the route sits on that node with its compiled `RoutePattern`, tested against the full path. The trie is an index over the routes, never a second definition of what they match: it resolves every path exactly as the sequential matcher's `RoutePattern` does.
 - **Priority parity:** `build()` tags each route with its index in the priority-sorted list; `match()` collects all path-matching candidates from every branch and sorts by that build-time order, so the trie's winner is identical to the sequential matcher's. 405 `Allow`-set construction and HEAD/OPTIONS handling are ported verbatim from the `Router`.
 - **Root catch-all (AOT-03):** a root-mounted catch-all (`/{path:.*}`) is evaluated even when the path is exhausted, so it matches the root path `/`.
-- `toArray()` keeps `MatchedRoute` instances in place (each paired with its build-time `order`), so a `serialize()` + base64 dump round-trips exactly without a `__set_state()` hook. Nodes are mutable only during `build()` and frozen for the worker lifetime thereafter.
+- **Format 2** (*since `0.1.0-beta8`*). `toArray()` returns `['format' => RouteTrie::FORMAT, 'root' => <TrieNode>]`: the root node object itself, whose nodes, `MatchedRoute`s, `RoutePattern`s and `SegmentPlaceholder`s round-trip exactly through `serialize()` + base64 without a `__set_state()` hook. Nodes are mutable only during `build()` and frozen for the worker lifetime thereafter.
+- `fromArray()` checks the format stamp and then every node (each child a `TrieNode`, each dynamic edge a `SegmentPlaceholder` and a node, each entry an order and a route, and a pattern where one is expected, no node reached twice) before the trie serves a request. Anything else throws `Waffle\Commons\Routing\Exception\IncompatibleRouteTrieException` (an `\UnexpectedValueException`) naming the format found or the defect; `isCompatible()` answers the same question without throwing.
 
-Each node is a `Waffle\Commons\Routing\Trie\TrieNode` (`final`, `@internal`); `TrieNode::fromArray()` defensively narrows every thawed field so a stale artifact cannot smuggle an unexpected type into the matcher.
+Each node is a `Waffle\Commons\Routing\Trie\TrieNode` (`final`, `@internal`).
 
 ### Router integration
 
 `Waffle\Commons\Routing\Router` holds a nullable `RouteTrie` (prebuilt at `boot()` or loaded from cache) and, in `resolve()`, prefers it whenever present:
 
-- Cache key `waffle.routes.trie` (`TRIE_CACHE_KEY`) — a prebuilt trie array rehydrated via `RouteTrie::fromArray()`.
-- Cache key `waffle.routes.discovered` (`CACHE_KEY`) — the priority-sorted `MatchedRoute` list; when only this is cached, the router rebuilds the trie from it (`RouteTrie::build()`).
+- Cache key `waffle.routes.trie` (`TRIE_CACHE_KEY`) — a prebuilt trie array, rehydrated via `RouteTrie::fromArray()` when `isCompatible()` accepts it. An artifact of another format (written by an earlier build) or a malformed one is ignored, and the router rebuilds the trie from the route list: re-run `route:compile` after upgrading.
+- Cache key `waffle.routes.discovered` (`CACHE_KEY`) — the priority-sorted route list, stored as plain arrays (internal `RouteTableCodec`) so a JSON-backed PSR-16 cache can hold it, and rebuilt into `MatchedRoute`s on read (object entries written by earlier builds are still accepted); when only this is cached, the router rebuilds the trie from it (`RouteTrie::build()`).
 - An unreachable cache backend is a miss: when a read or the write throws `CacheBackendUnavailableExceptionInterface`, `boot()` drops anything it read before the failure and discovers the routes (*since `0.1.0-beta7`*).
 - With no trie at all (routes seeded directly without a boot pass), `resolve()` falls back to the sequential matcher — observably equivalent.
 
@@ -140,15 +155,18 @@ Each node is a `Waffle\Commons\Routing\Trie\TrieNode` (`final`, `@internal`); `T
 `final readonly`. Console name **`route:compile`**. Synopsis: `route:compile [<artifact-path>]`.
 
 ```php
+/**
+ * @param (Closure(list<MatchedRoute>): array<string, object|array|scalar|null>)|null $trieCompiler
+ */
 public function __construct(
-    RouterInterface $router,
-    ?Closure $trieCompiler = null,                  // Closure(list<MatchedRoute>): array<string, mixed>
+    private RouterInterface $router,
+    private ?Closure $trieCompiler = null,
 );
 ```
 
-Takes the priority-sorted route list from `RouterInterface::getRoutes()` and writes a PHP artifact that `return`s the rehydrated payload (`base64_decode` + `unserialize` restricted with `allowed_classes: [MatchedRoute::class]`, so a tampered artifact cannot instantiate arbitrary classes). When the optional `$trieCompiler` closure is wired (the app may reference `RouteTrie::build($routes)->toArray()`), the serialised payload is the trie array; otherwise the route list itself is serialised and the router rebuilds the trie at boot — identical behaviour either way (transparency + mandatory fallback).
+Takes the priority-sorted route list from `RouterInterface::getRoutes()` and writes, atomically, a PHP artifact that `return`s the rehydrated payload (`base64_decode` + `unserialize`). The `allowed_classes` list is collected at build time from the payload itself and holds exactly the classes it contains — `MatchedRoute` for a route list; `TrieNode`, `SegmentPlaceholder`, `RoutePattern` and `MatchedRoute` for a format-2 trie — and nothing broader (a payload with no object allows none), so a class a tampered artifact adds stays incomplete. When the optional `$trieCompiler` closure is wired (the app may reference `RouteTrie::build($routes)->toArray()`), the serialised payload is the trie array; otherwise the route list itself is serialised and the router rebuilds the trie at boot — identical behaviour either way (transparency + mandatory fallback).
 
-Default artifact path **`var/cache/routes.trie.php`**, overridable with the positional `artifact-path` argument. Returns `ExitCode::SUCCESS` (`0`), `ExitCode::CONFIG` (`78`) on a write failure, or `ExitCode::FAILURE` (`1`) when discovery throws.
+Default artifact path **`var/cache/routes.trie.php`**, overridable with the positional `artifact-path` argument, which `bin/waffle` honours (*since `0.1.0-beta8`*). Returns `ExitCode::SUCCESS` (`0`), `ExitCode::CONFIG` (`78`) on a write failure, or `ExitCode::FAILURE` (`1`) when discovery throws.
 
 > Perimeter note: `RouteCompileCommand` depends only on the routing **contracts** (`RouterInterface`, `MatchedRoute`), never on the concrete `RouteTrie` — producing the trie array is delegated to the app-wired closure.
 
@@ -173,4 +191,4 @@ WAFFLE_AOT=1 frankenphp run
 
 With `WAFFLE_AOT` unset, the kernel boots on the reflection container and live route discovery — the default dev path, entirely unaffected.
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*

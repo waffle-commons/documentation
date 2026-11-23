@@ -1,6 +1,6 @@
 # Routing Reference (`waffle-commons/routing`)
 
-> **Release:** `0.1.0-beta6`
+> **Release:** `0.1.0-beta8`
 
 Attribute-driven router. Routes live next to the controller code via the `#[Route]` attribute; the `RouteDiscoverer` scans the configured controller directory at boot time and the compiled table is cached.
 
@@ -160,6 +160,20 @@ final class GatewayController
 
 **Multi-segment catch-all** — the `{name:.*}` form matches across `/` boundaries, so a single gateway route can absorb arbitrarily deep URIs. Combine it with a negative `priority` so it only fires after every specific route has been tried.
 
+### Exact paths
+
+A route matches its path exactly, slashes included (*since `0.1.0-beta8`*). The path is split on every `/`, so a trailing, leading or doubled slash is an empty segment like any other: a route declared as `/users` does **not** match `/users/` or `//users`, and both answer `404`. A default placeholder (`{id}`, constraint `[^/]+`) never matches an empty segment. Every route's path is compiled once to an anchored PCRE (`Waffle\Commons\Routing\Matching\RoutePattern`, `@internal`), and both the AOT trie and the sequential matcher resolve through it, so the two always give the same answer. To serve both spellings, declare both paths, or redirect at the proxy.
+
+### Duplicate routes stop the boot
+
+Two handlers that declare the same path for an overlapping set of HTTP methods (of one controller or of two) make discovery throw `Waffle\Commons\Routing\Exception\DuplicateRouteException` (a `\LogicException`), naming both handlers (*since `0.1.0-beta8`*):
+
+```text
+Route conflict: App\Controller\B::list() declares GET /users, already declared by App\Controller\A::index().
+```
+
+The second route could never be reached, so the kernel refuses to boot rather than drop it. A route with an empty `methods` list (any method) overlaps every other route on its path. Routes on the same path with disjoint methods (`GET /users` and `POST /users`) are the route overloading below, and are accepted.
+
 ## HTTP Method Filtering & Route Overloading
 
 Waffle supports strict, RFC 7231-aware HTTP method filtering and route overloading: several controller methods may share the exact same URL path as long as they declare different HTTP methods (e.g. `GET /users` and `POST /users`).
@@ -181,12 +195,12 @@ A genuine `405` (a non-OPTIONS method mismatch) bubbles to the global `ErrorHand
 
 | Class | Responsibility |
 | :--- | :--- |
-| `Waffle\Commons\Routing\Router` | The router entry point. Boots from the container, compiles the route table. |
+| `Waffle\Commons\Routing\Router` | The router entry point. Boots from the container, compiles the route table. `__construct(private(set) string\|false $directory, private readonly ?CacheInterface $cache = null, private readonly TracerInterface $tracer = new NullTracer())`. The `$directory` and `$files` properties are read by nothing and **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`). |
 | `Waffle\Commons\Routing\RouteDiscoverer` | Orchestrates discovery over the controller directory (`waffle.paths.controllers` in `app.yaml`): feeds each FQCN found by `ControllerFinder` through `RouteParser` and aggregates the resulting `MatchedRoute` list. |
-| `Waffle\Commons\Routing\ControllerFinder` | Filesystem traversal of `*.php` files; resolves each file's FQCN via `Waffle\Commons\Utils\Service\ClassParser`. |
+| `Waffle\Commons\Routing\ControllerFinder` | Filesystem traversal of files ending in `.php` (a `.php.bak` is skipped); resolves each file's FQCN via `Waffle\Commons\Utils\Service\ClassParser`. The directory is scanned when `RouteDiscoverer::discover()` runs, so a router booting from the route cache never walks it. `discover()`'s container parameter is unused and **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`). |
 | `Waffle\Commons\Routing\RouteParser` | Reads `#[Route]` attributes via native `ReflectionClass`/`ReflectionMethod` and converts them into `MatchedRoute` DTOs (method-level `priority` overrides the class-level default). |
 | `Waffle\Commons\Routing\Trie\RouteTrie` | AOT fast path (RFC-019): a pre-compiled static/dynamic route trie with `match(string $method, string $path): ?MatchedRoute` and `toArray()` for artifact emission — see [aot.md](aot.md). |
-| `Waffle\Commons\Routing\Trait\RequestTrait` | Small helper trait (`getPathUri(string $path): string[]` — splits a path into segments). |
+| `Waffle\Commons\Routing\Trait\RequestTrait` | **Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`:** used by nothing. Its only method, `getPathUri(string $path): array` (`list<string>`), splits a path into segments on `/`. |
 
 ## Configuration
 
