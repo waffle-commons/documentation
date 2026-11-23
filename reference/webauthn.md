@@ -1,6 +1,6 @@
 # WebAuthn / Passkeys Reference (`waffle-commons/auth`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Adds the WebAuthn / passkey surface (AUTH-01 / AXE6) under RFC-021.*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *The WebAuthn / passkey surface (AUTH-01 / AXE6) under RFC-021; an atomic signature counter.*
 > **Requires:** PHP 8.5+, `ext-openssl`, `web-auth/webauthn-lib ^5.3`, `symfony/serializer ^8.1`, `symfony/uid ^8.1`. Depends only on `waffle-commons/contracts`.
 
 The WebAuthn surface is the passkey scheme of the Universal Authentication Bridge. The cryptographic core sits behind a single contract (`Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnVerifierInterface`) and one concrete adapter (`Waffle\Commons\Auth\WebAuthn\WebAuthnLibAdapter`) — the **only** class that imports `web-auth/webauthn-lib`. Everything else (the ceremony service, the inbound authenticator, the option/credential DTOs) speaks the contract. The component is stateless across FrankenPHP worker requests; the only stateful pieces — the challenge store and the credential repository — are interfaces the integrating app provides.
@@ -73,14 +73,33 @@ public function startAuthentication(string $userHandle): AssertionOptionsInterfa
 public const string CEREMONY_HEADER = 'X-Wfl-Webauthn-Ceremony';
 
 public function __construct(
-    WebAuthnVerifierInterface $verifier,
-    WebAuthnChallengeStoreInterface $challenges,
-    CredentialRepositoryInterface $credentials,
+    private WebAuthnVerifierInterface $verifier,
+    private WebAuthnChallengeStoreInterface $challenges,
+    private CredentialRepositoryInterface $credentials,
+    ?LoggerInterface $logger = null,
 );
 
 public function supports(ServerRequestInterface $request): bool;                  // presence of CEREMONY_HEADER
 public function authenticate(ServerRequestInterface $request): UserIdentityInterface;
 ```
+
+**Atomic counter** (*since `0.1.0-beta8`*). A credential repository that also implements
+`Waffle\Commons\Auth\WebAuthn\SignCountCompareAndSetInterface` has its counter advanced atomically:
+
+```php
+interface SignCountCompareAndSetInterface
+{
+    /** Replace the stored counter with `$signCount` if, and only if, it still equals `$expectedSignCount`. */
+    public function compareAndSetSignCount(string $credentialId, int $expectedSignCount, int $signCount): bool;
+}
+```
+
+Implement it with a single conditional write (`UPDATE … SET sign_count = :new WHERE id = :id AND sign_count =
+:expected`, or a Redis script). When it returns `false` — the counter changed during verification, as when two
+assertions from a cloned authenticator race — `authenticate()` throws `InvalidWebAuthnAssertionException` (401).
+A repository without it falls back to `updateSignCount()`, a plain write that cannot see such a race; the optional
+PSR-3 `$logger` is told so once, with a warning at construction (per worker boot, never per request). Production
+repositories should implement the interface.
 
 - `supports()` is a pure presence check on `X-Wfl-Webauthn-Ceremony` (the header naming the pending login ceremony). This is what lets the bridge's *first-match-wins* chain route a passkey login to this scheme.
 - `authenticate()` reads the ceremony id from the header, takes the issued options from the challenge store, narrows the PSR-7 body's `id` field with `is_string()` (the untyped wire boundary), looks up the stored credential, delegates the crypto to `verifyAssertion()`, advances the stored counter via `updateSignCount()`, and returns a `Waffle\Commons\Auth\Identity\UserIdentity` keyed on the credential's `userHandle()`.
