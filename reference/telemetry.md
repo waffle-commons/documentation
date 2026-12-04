@@ -1,6 +1,6 @@
 # Telemetry Reference (`waffle-commons/telemetry`)
 
-> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *SDK-free Prometheus metrics + tracing wiring (OBS-02, RFC-005, AXE5); a 32-byte floor on the scrape token*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *SDK-free Prometheus metrics + tracing wiring (OBS-02, RFC-005, AXE5); the key-material rule on the scrape token*
 > **Requires:** PHP 8.5+. Depends only on `waffle-commons/contracts`.
 > **Suggests:** `ext-apcu` (with `apc.enable_cli` under the worker SAPI) for cumulative counters; without it the wiring falls back to the contract `NullMetricsRegistry`.
 
@@ -177,13 +177,13 @@ public function render(): string;
 ```php
 public const string PATH = '/waffle-metrics';
 
-/** The shortest bearer token accepted, in bytes. */
+/** The fewest bytes of key material a bearer token must carry. */
 public const int MIN_TOKEN_BYTES = 32;
 
 /**
  * @param list<string> $allowedIps Exact `REMOTE_ADDR` values permitted to scrape.
  *
- * @throws InvalidMetricsTokenException A token shorter than `MIN_TOKEN_BYTES`, the empty token included.
+ * @throws InvalidMetricsTokenException A token the key-material rule refuses, the empty token included.
  */
 public function __construct(
     private PrometheusExporter $exporter,
@@ -196,12 +196,13 @@ public function __construct(
 ```
 
 - A request to `/waffle-metrics` is answered (`200`, `Content-Type: text/plain; version=0.0.4`) only when it presents `Authorization: Bearer <token>` (compared with `hash_equals()`) **or** comes from an allow-listed `REMOTE_ADDR`. Otherwise it returns **`404`** — the endpoint's existence is never revealed (mirrors AXE0 `LEAK-03`).
-- **Token length.** A token shorter than `MIN_TOKEN_BYTES` (32 bytes), the empty string included, is refused at construction with `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException` (an `\InvalidArgumentException` implementing `WaffleExceptionInterface`; its message never repeats the token), so a short token fails at boot. `null` (the default) disables token access and is still accepted (*since `0.1.0-beta8`*). Generate one with, for example, `openssl rand -hex 32`.
+- **Token strength.** The token must pass utils' key-material rule (`KeyMaterial::isStrong()` with `MIN_TOKEN_BYTES`, see [utils.md](utils.md#keymaterial--the-rule-for-a-configured-secret)): at least 32 bytes of key material once a hex or base64 token is decoded, at least 10 distinct bytes, no repeated 8-byte sequence, no `changeme` placeholder. Any other token, the empty string included, is refused at construction with `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException` (an `\InvalidArgumentException` implementing `WaffleExceptionInterface`; its message states the rule and never repeats the token), so a weak token fails at boot; 32 hex characters (16 bytes) are refused. `null` (the default) disables token access and is still accepted (*since `0.1.0-beta8`*). Generate one with, for example, `openssl rand -hex 32`.
 - **The IP allow-list trusts the TCP peer alone.** A request carrying a proxy-forwarding header (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Host`, `X-Forwarded-Proto`) is never authorised by its `REMOTE_ADDR`; it needs the bearer token. Behind a reverse proxy or a same-host sidecar, the peer is the proxy for every client, and a proxy that adds no forwarding header still makes every client look like the proxy: there, configure the token for the scraper and leave `allowedIps` empty.
 - With both `bearerToken === null` and `allowedIps === []`, no request is ever authorised — fail-closed by construction.
   This is the template apps' default (`waffle.telemetry.metrics.token` and `allowed_ips` empty, see
   [Configuration Keys](configuration-keys.md#telemetry-access--metrics-and-the-readiness-report)); they hold
-  `METRICS_TOKEN` to utils' key-material rule before passing it, a stronger check than this length floor.
+  `METRICS_TOKEN` to the same key-material rule before passing it, to refuse a weak token in French in production
+  and to ignore it with a warning outside production.
 - Every other path passes straight through to `$handler`. Stateless.
 
 ## Tracing/metrics middleware — `Waffle\Commons\Telemetry\Middleware\TracingMiddleware`

@@ -15,8 +15,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 ### Changed
 - The beta8 behaviour changes are documented as they landed, each page stamped `0.1.0-beta8` and checked against
   the source: `reference/cache.md` (one JSON value codec, a TTL of zero or less deletes, the DSN-safe factory,
-  `RedisCache::compute()` needs `EVAL`); `reference/telemetry.md` and `reference/pipeline.md` (the 32-byte
-  `MIN_TOKEN_BYTES` floor and its `InvalidMetricsTokenException` / `InvalidProbeTokenException`, proxied scrapers use
+  `RedisCache::compute()` needs `EVAL`); `reference/telemetry.md` and `reference/pipeline.md` (the bearer
+  token's key-material rule, `MIN_TOKEN_BYTES`, and its `InvalidMetricsTokenException` / `InvalidProbeTokenException`, proxied scrapers use
   the token, `TrustedHostMiddleware`'s `allowEmpty` and `UntrustedHostException`, the security-header floor, the
   readiness deadline), with the telemetry how-to, the Kubernetes how-to and the first-async tutorial (§7);
   `reference/async.md` and its how-to and explanation (one budget per request across drain rounds, what the Fiber
@@ -31,7 +31,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Probes and metrics access, second pass: the template apps grant `/waffle-metrics` and the detailed `/readyz` report
   to nobody by default (`waffle.telemetry.metrics.token` / `METRICS_TOKEN` under the key-material rule, or an exact
   `allowed_ips` address), and mount the `/readyz` rate-limit bucket directly ahead of `ProbeMiddleware`; the
-  middleware's own check stays a 32-byte length floor. `reference/pipeline.md`, `reference/telemetry.md`,
+  middlewares apply the same rule themselves. `reference/pipeline.md`, `reference/telemetry.md`,
   `how-to/run-on-kubernetes.md`, `how-to/enable-telemetry-and-metrics.md`, the observability explanation and the
   first-async tutorial (§5–§7) follow.
 - `reference/utils.md`, stamped `0.1.0-beta8`, documents the shared helpers: `Security\KeyMaterial` (`decode()`,

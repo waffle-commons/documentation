@@ -15,7 +15,7 @@ Pure-function helper services used across the ecosystem. No I/O. No state across
 | `Waffle\Commons\Utils\Validation\AssertValidator` | Injectable `ValidatorInterface` (DX-05) wrapping the static `Assert` facade: runs a `SelfValidatingInterface` object's `assertValid()` and converts the first thrown violation into a `ValidationResult` (with `Violation` entries). Mockable in tests. |
 | `Waffle\Commons\Utils\Dto\Shape\DtoShapeReader` | Reads the shape of a `#[Dto]` class at build time — the keys it accepts and emits — for the serializer and the OpenAPI generator (*since `0.1.0-beta7`*). See [below](#dtoshapereader--the-shape-of-a-dto). |
 | `Waffle\Commons\Utils\Clock\SystemClock` | PSR-20 `ClockInterface` on the system time, in a fixed time zone (*since `0.1.0-beta7`*). See [below](#systemclock--psr-20-clock). |
-| `Waffle\Commons\Utils\Security\KeyMaterial` | The one rule for a configured secret (an HMAC or signing key), applied by auth and security (*since `0.1.0-beta8`*). See [below](#keymaterial--the-rule-for-a-configured-secret). |
+| `Waffle\Commons\Utils\Security\KeyMaterial` | The one rule for a configured secret (an HMAC or signing key), applied by auth, security, pipeline, telemetry and queue (*since `0.1.0-beta8`*). See [below](#keymaterial--the-rule-for-a-configured-secret). |
 | `Waffle\Commons\Utils\Codec\Base64Url` | Unpadded base64url (RFC 4648 §5), strict decode; the one copy the token, cookie and signed-wire paths share (*since `0.1.0-beta8`*). See [below](#base64url--unpadded-base64url). |
 | `Waffle\Commons\Utils\Http\DefaultPort` | The one table of a URI scheme's default port (*since `0.1.0-beta8`*). See [below](#defaultport--a-schemes-default-port). |
 | `Waffle\Commons\Utils\Error\ErrorCapture` | Runs a call with its warnings and notices kept quiet, without `@`, and returns the last one (*since `0.1.0-beta8`*). See [below](#errorcapture--warnings-without-). |
@@ -350,7 +350,9 @@ The time zone is fixed at construction — UTC by default, through a `new` expre
 single rule every configured HMAC or signing key is judged by. auth applies it in `StaticKeyResolver` (HS-family keys),
 `AuthBridgeSigner`, `AuthBridgeVerifier`, `ApiKeyAuthenticator`, `OauthTransactionCodec` and the `WebAuthnCeremony`
 decoy secret ([auth.md](auth.md#the-key-material-rule)); security applies it in `CsrfTokenManager`
-([security.md](security.md)). The template apps apply it to every secret they read, `METRICS_TOKEN` included.
+([security.md](security.md)); pipeline in `ProbeMiddleware` and telemetry in `MetricsMiddleware`, to their bearer
+tokens ([pipeline.md](pipeline.md), [telemetry.md](telemetry.md)); queue in `EnvelopeCodec`, to its optional signing
+key. The template apps apply it to every secret they read, `METRICS_TOKEN` included.
 
 ```php
 namespace Waffle\Commons\Utils\Security;

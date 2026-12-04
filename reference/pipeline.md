@@ -141,13 +141,13 @@ final readonly class ProbeMiddleware implements MiddlewareInterface
     public const string LIVENESS_PATH = '/healthz';
     public const string READINESS_PATH = '/readyz';
 
-    /** The shortest bearer token accepted, in bytes. */
+    /** The fewest bytes of key material a bearer token must carry. */
     public const int MIN_TOKEN_BYTES = 32;
 
     /**
      * @param list<string> $allowedIps Exact `REMOTE_ADDR` values that get the per-probe report.
      *
-     * @throws InvalidProbeTokenException A token shorter than `MIN_TOKEN_BYTES`, the empty token included.
+     * @throws InvalidProbeTokenException A token the key-material rule refuses, the empty token included.
      */
     public function __construct(
         private ReadinessProbe $readiness,
@@ -165,17 +165,20 @@ final readonly class ProbeMiddleware implements MiddlewareInterface
   otherwise. A request carrying the bearer token, or from an allow-listed `REMOTE_ADDR`, gets the detailed
   report instead: `status`, `draining`, `checks` (each with `status`, `critical`, `duration_ms`, `detail`)
   and `missing`.
-- **Token length.** A bearer token shorter than `MIN_TOKEN_BYTES` (32 bytes), the empty string included, is refused at
-  construction with `Waffle\Commons\Pipeline\Exception\InvalidProbeTokenException` (an `\InvalidArgumentException`
-  implementing `WaffleExceptionInterface`; its message never repeats the token): a short token fails at boot. `null`
-  (the default) disables token access and is still accepted.
+- **Token strength.** The bearer token must pass utils' key-material rule (`KeyMaterial::isStrong()` with
+  `MIN_TOKEN_BYTES`, see [utils.md](utils.md#keymaterial--the-rule-for-a-configured-secret)): at least 32 bytes of key
+  material once a hex or base64 token is decoded, at least 10 distinct bytes, no repeated 8-byte sequence, no
+  `changeme` placeholder. Any other token, the empty string included, is refused at construction with
+  `Waffle\Commons\Pipeline\Exception\InvalidProbeTokenException` (an `\InvalidArgumentException` implementing
+  `WaffleExceptionInterface`; its message states the rule and never repeats the token), so a weak token fails at
+  boot: `openssl rand -hex 32` passes, 32 hex characters (16 bytes) do not. `null` (the default) disables token
+  access and is still accepted.
 - **The IP allow-list trusts the TCP peer alone.** A request carrying a proxy-forwarding header (`Forwarded`,
   `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Host`, `X-Forwarded-Proto`) never gets the detailed report by its
   `REMOTE_ADDR`; it needs the token. A proxy that adds no forwarding header still makes every client look like the
   proxy: there, configure the token and leave `allowedIps` empty.
-- **The floor is a length.** The constructor checks only `strlen()` against `MIN_TOKEN_BYTES`; it does not apply
-  utils' key-material rule (`Waffle\Commons\Utils\Security\KeyMaterial`, see [utils.md](utils.md#keymaterial--the-rule-for-a-configured-secret)).
-  The template apps apply that rule themselves to `METRICS_TOKEN` before they build the middleware (see
+- **The template apps check first.** They apply the same rule to `METRICS_TOKEN` before they build the middleware,
+  to refuse a weak token in French in production and to ignore it with a warning outside production (see
   [Configuration Keys](configuration-keys.md#telemetry-access--metrics-and-the-readiness-report)).
 - Responses are `application/json` with `Cache-Control: no-store`. Every other path passes through.
 - Mount it before `TrustedHostMiddleware` (kubelet probes carry the pod IP as `Host`). The template apps mount a

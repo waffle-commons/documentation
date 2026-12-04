@@ -67,9 +67,10 @@ $stack->add(middleware: new MetricsMiddleware(
 
 `/waffle-metrics` is **fail-closed**: a scrape is served only when it presents `Authorization: Bearer <token>` (constant-time `hash_equals`) **or** comes from an exact `REMOTE_ADDR` in `$allowedIps`. Anything else gets a `404`, so the endpoint's existence is never confirmed to an unauthorised caller. With `null` and `[]`, nobody can scrape, the local host included.
 
-The middleware's own check on the token is a length floor: at least `MetricsMiddleware::MIN_TOKEN_BYTES` (32) bytes,
-or `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException` when the middleware is built, so the application
-fails at boot. Hold the token to the stronger key-material rule before you pass it, as the template apps do:
+The middleware holds the token to utils' key-material rule (`KeyMaterial::isStrong()` with
+`MetricsMiddleware::MIN_TOKEN_BYTES`, 32): a weaker one throws `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException`
+when the middleware is built, so the application fails at boot. To fall back to no token instead, outside production,
+check it with the same rule before you pass it, as the template apps do:
 
 ```php
 use Waffle\Commons\Utils\Security\KeyMaterial;
