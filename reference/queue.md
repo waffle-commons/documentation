@@ -1,8 +1,8 @@
 # Queue Reference (`waffle-commons/queue`)
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *Background jobs on Redis Streams (QUEUE-01, QUEUE-02, QUEUE-03)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Background jobs on Redis Streams (QUEUE-01, QUEUE-02, QUEUE-03); signed envelopes*
 > **Requires:** PHP 8.5+, `ext-redis`, Redis ≥ 6.2 — one server or a Sentinel-managed primary, not Redis Cluster.
-> Depends only on `waffle-commons/contracts` and `psr/clock`.
+> Depends only on `waffle-commons/contracts`, `waffle-commons/utils` (the key-material rule) and `psr/clock`.
 > **Companions:** the worker command `queue:work` ships in [`waffle-commons/console`](console.md); the envelope codec
 > writes messages through the [serializer](serializer.md); the test doubles are in [`waffle-commons/testing`](testing.md).
 > Task guide: [How to Run Background Jobs](../how-to/run-background-jobs.md).
@@ -12,8 +12,8 @@ deliberately small — one driver (Redis Streams), one worker, at-least-once del
 dead-letter store — and not a message bus. It is distinct from `async`'s finish-request deferral, which runs after
 the response inside the same request ([async.md](async.md)).
 
-Like every component, `queue` depends only on `waffle-commons/contracts` (plus the PSR clock interface): the
-serializer, the Redis pool and the tracer all come in through contracts.
+Like every component, `queue` depends only on `waffle-commons/contracts` and the shared `waffle-commons/utils` (plus
+the PSR clock interface): the serializer, the Redis pool and the tracer all come in through contracts.
 
 ---
 
@@ -260,8 +260,8 @@ always released; the class keeps no state between calls.
   least). The consumer group is created on first use, from the start of the stream. An entry the codec cannot read
   is moved to the queue's `:unreadable` stream and settled, so it never blocks the queue. It is never silent: the
   set-aside entry keeps `from` (its id in the queue), `reason`, `type` and `error`; it is logged with the queue, the
-  entry id, the type and the reason, never the payload (at `error` for `not-allowed` and `failed`, at `warning`
-  otherwise); and it is counted as `waffle_queue_unreadable_total{queue,reason}`. That holds once the driver has a
+  entry id, the type and the reason, never the payload (at `error` for `not-allowed`, `failed` and `tampered`, at
+  `warning` otherwise); and it is counted as `waffle_queue_unreadable_total{queue,reason}`. That holds once the driver has a
   `QueueObservers`: by default it logs to a `NullLogger` and counts nothing, and only the stream fields keep the
   reason. The `type` reported is the class the entry names, as the entry gives it, only when it is an ASCII class name of
   at most 255 characters: the entry is untrusted, so a type is never proof of anything.
@@ -349,15 +349,23 @@ or the codec's reason for its envelope), never its content.
 ```php
 final readonly class EnvelopeCodec
 {
+    public const int MAX_ATTEMPTS = 1_000_000;
+    public const int MIN_SIGNING_KEY_BYTES = 32;            // EnvelopeSigner::MIN_KEY_BYTES
     public const int DEFAULT_MAX_PAYLOAD_BYTES = 1_048_576; // the serializer's JsonCodec default
     public const int DEFAULT_MAX_PAYLOAD_DEPTH = 64;        // the serializer's JsonCodec default
 
-    /** @param list<class-string<MessageInterface>> $messages The message classes it rebuilds (those a handler handles). */
+    /**
+     * @param list<class-string<MessageInterface>> $messages The message classes it rebuilds (those a handler handles).
+     *
+     * @throws InvalidArgumentException When a limit is not positive, or the key-material rule refuses the signing key.
+     */
     public function __construct(
         private DtoSerializerInterface $serializer,
         private array $messages,
         private int $maxPayloadBytes = self::DEFAULT_MAX_PAYLOAD_BYTES, // positive
         private int $maxPayloadDepth = self::DEFAULT_MAX_PAYLOAD_DEPTH, // positive
+        #[\SensitiveParameter]
+        ?string $signingKey = null,                                     // null: unsigned
     ) {}
 
     public function encodeForDispatch(Envelope $envelope): string; // QueueException past the payload limits
@@ -380,8 +388,24 @@ nobody handles, a payload the message refuses — returns `null`, which the driv
 An entry is untrusted: an `attempts` above `EnvelopeCodec::MAX_ATTEMPTS` (1 000 000) or an `id` outside printable
 `[A-Za-z0-9._-]` (at most 64) reads as malformed. `read()` does the same and says why: an `Envelope\Unreadable` with its `reason` (`Enum\UnreadableReason`:
 `malformed`, `not-allowed` for a class not listed, `rejected` for a validation error from the message, `failed` for
-anything else it threw), the `type` the entry names, and, for `failed` only, the exception's class (`error`) and
-message (`detail`). It never carries the payload.
+anything else it threw, `tampered` for a missing or wrong signature), the `type` the entry names, and, for `failed`
+only, the exception's class (`error`) and message (`detail`). It never carries the payload.
+
+**Signing.** With a `signingKey`, `encode()` adds a `mac` field to every envelope: an HMAC-SHA256 over a canonical
+encoding of its `id`, `type`, `queue`, `payload`, `attempts`, `available_at` and `trace`, so the signature does not
+depend on how the JSON is spaced or escaped. `read()` checks it before any message is rebuilt, in constant time, and
+an entry whose signature is missing or wrong reads as `tampered`. Without a key nothing is signed or checked, and
+anyone who can write to the Redis keyspace can enqueue an allowed message with chosen data.
+
+- The key follows the key-material rule (`KeyMaterial::isStrong()` from `waffle-commons/utils`, the rule auth,
+  security, pipeline and telemetry apply to their secrets): at least `MIN_SIGNING_KEY_BYTES` (32) bytes of key material, hex or
+  base64 decoded first. `openssl rand -hex 32` passes; 32 hex characters (16 bytes) do not. The constructor throws
+  `InvalidArgumentException` for a weaker key, with a message that states the rule and never repeats the key.
+- Every producer and every worker of a queue uses the same key. An envelope signed with another key reads as
+  `tampered`, so a key change sets aside what is in flight, delayed or dead-lettered: drain the queues first.
+- A signature covers the fields above, nothing more: it does not stop a replay of a genuine envelope (de-duplicate on
+  the envelope's `id`), it does not tie `available_at` to the delayed set's score, and a dead letter's `reason` and
+  failure time are not signed.
 
 ### `QueueObservers`
 

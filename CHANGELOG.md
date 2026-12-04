@@ -38,6 +38,10 @@ Released in lockstep with the Waffle Commons umbrella tag.
   `isStrong()`, `rule()`, hex read before base64, the all-digit key case), `Codec\Base64Url`, `Http\DefaultPort`,
   `Error\ErrorCapture` and `CapturedError`, and `Assert::parseCidr()` / `packedInCidr()`; `reference/http.md` records
   that `TrustedProxyClientIpResolver` parses its list through them (decimal-digit prefixes only, `/08` = `/8`).
+- `reference/queue.md`, stamped `0.1.0-beta8`, documents the signed envelopes: `EnvelopeCodec`'s `signingKey` under the
+  key-material rule (`MIN_SIGNING_KEY_BYTES`), the `mac` field and what it covers, the `tampered` reason (logged at
+  `error`), what a key change sets aside and what a signature does not cover; and the dependency on
+  `waffle-commons/utils`.
 - The key-material rule in auth and security: `reference/auth.md` (stamped `0.1.0-beta8`) lists the constructors that
   apply it (`StaticKeyResolver`, `AuthBridgeSigner` / `AuthBridgeVerifier`, `ApiKeyAuthenticator`,
   `OauthTransactionCodec`, the `WebAuthnCeremony` decoy secret), the all-digit API key that reads as hex, and the Basic
