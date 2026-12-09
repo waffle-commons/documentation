@@ -108,6 +108,10 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `README.md` introduces `0.1.0-beta8`, the API freeze: what the freeze promises (`contracts/BC-POLICY.md`), the
   spike verdicts, what upgrading from beta7 changes, and the skeleton image (FrankenPHP 1.13.6 on PHP 8.5.13). The
   navigation drops `#[Argument]` and the pool gauges, and points to the measured Beta-7 numbers.
+- `how-to/enable-telemetry-and-metrics.md` step 3: `TracingMiddleware` records the status it sees, so the error
+  handler goes again right after it, or every application exception is counted as a 500.
+- `reference/connection-pool.md`: a connection left inside a transaction (its rollback failed) is never dispensed
+  again, inside the ping freshness window or not.
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config
