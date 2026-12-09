@@ -90,7 +90,7 @@ php bin/waffle db:migrate
 php bin/waffle db:migrate
 ```
 
-The skeleton's production image ships `bin/` and `migrations/`, so a Kubernetes Job (or an init container) runs the migrations from the very image it deploys, before the new pods take traffic.
+The skeleton's production image ships `bin/` and `migrations/`, so a Kubernetes Job runs the migrations from the very image it deploys, before the new pods take traffic. Runs are not coordinated across processes: run one runner per deploy (one Job), never one per replica. An init container runs once per replica, so it is not a fit.
 
 The command prints each applied version in real time and a summary:
 

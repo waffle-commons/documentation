@@ -40,7 +40,7 @@ $container->set(RelationalConnectionPoolInterface::class, $pool);
 $container->set(PDOConnectionPool::class, $pool);
 ```
 
-Because the pool implements `ResettableInterface`, the kernel resets it between worker iterations automatically — rolling back any open transaction and recycling handles. You do not call `reset()` yourself.
+Because `ConnectionPoolInterface` extends `ResettableInterface` (so every pool has `reset()`), the kernel resets it between worker iterations automatically — rolling back any open transaction and recycling handles. You do not call `reset()` yourself.
 
 ## 3. Add the failsafe transaction middleware
 

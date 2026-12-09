@@ -31,7 +31,7 @@ The pool is bounded: `maxConnections` (default `8`) is a hard ceiling on how man
 
 ## Reset-rolls-back: the worker-iteration boundary
 
-The pool is the **only** stateful object in the data component, and its state is explicitly recyclable. It implements `ResettableInterface`, and the kernel calls `reset()` between worker iterations (the same mechanism that closes PSR-7 streams — see [lifecycle](lifecycle.md)). On `reset()` the pool:
+The pool is the **only** stateful object in the data component, and its state is explicitly recyclable. `ConnectionPoolInterface` itself extends `ResettableInterface`, so every pool exposes `reset()`, and the kernel calls `reset()` between worker iterations (the same mechanism that closes PSR-7 streams — see [lifecycle](lifecycle.md)). On `reset()` the pool:
 
 1. returns every borrowed handle to the idle set;
 2. **rolls back any still-open transaction** — a request that crashed mid-transaction must never leak a held lock or a half-applied write into the next iteration;

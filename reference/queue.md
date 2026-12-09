@@ -94,7 +94,7 @@ one attempt, sets the new availability and clears the receipt.
 ```php
 interface QueueDispatcherInterface
 {
-    public const string DEFAULT_QUEUE = 'default';
+    final public const string DEFAULT_QUEUE = 'default';
 
     public function dispatch(
         MessageInterface $message,
@@ -104,7 +104,8 @@ interface QueueDispatcherInterface
 }
 ```
 
-Code that starts background work depends on this interface only. The dispatcher assigns the id and records the
+Code that starts background work depends on this interface only. `DEFAULT_QUEUE` is `final`: an implementation cannot
+redefine it, so a worker that reads the default queue reads the one `dispatch()` fills. The dispatcher assigns the id and records the
 current trace context. The message is available at once, or from `$availableAt` for delayed work. Throws
 `QueueExceptionInterface` when the queue cannot take the message.
 
@@ -114,8 +115,8 @@ current trace context. The message is available at once, or from `$availableAt` 
 interface QueueConsumerInterface
 {
     public function receive(string $queue, int $timeoutMs = 0): ?Envelope;
-    public function acknowledge(Envelope $envelope): void;
-    public function release(Envelope $envelope, DateTimeImmutable $availableAt): void;
+    public function acknowledge(Envelope $envelope): bool;
+    public function release(Envelope $envelope, DateTimeImmutable $availableAt): bool;
 }
 ```
 
@@ -123,7 +124,14 @@ A received message is in flight until the worker settles it: `acknowledge()` whe
 delivered again), `release()` to deliver it again from `$availableAt`, as `$envelope->withNextAttempt($availableAt)`.
 `receive()` waits up to `$timeoutMs` milliseconds (0: do not wait) and returns `null` when nothing became available;
 the envelope it returns carries the receipt of this delivery. A delivery that is never settled (the worker crashed)
-is delivered again once the transport reclaims it: no message is lost.
+is delivered again once the transport reclaims it: no message is lost. Delivery is therefore at least once.
+
+Both settle methods return `bool` (since 0.1.0-beta8): `true` when this call settled the delivery; `false` when its
+receipt is not, or no longer, in flight (another worker reclaimed it after the claim idle time and settled it first),
+in which case nothing changed: `release()` queued no next attempt. A `false` is a result, not an error: the caller
+decides what it means (`queue:work` logs a warning and prints that the message was settled elsewhere). Both throw
+`QueueExceptionInterface` when the envelope carries no receipt, names a queue that is not portable, or the queue cannot
+record the settlement (`release()` also when the envelope cannot be encoded).
 
 ### `MessageHandlerInterface`
 
@@ -267,12 +275,12 @@ always released; the class keeps no state between calls.
   at most 255 characters: the entry is untrusted, so a type is never proof of anything.
   A logger or registry that throws stops that `receive()` (the entry is already set aside, so it does not come back).
 - **`acknowledge()`** removes the entry (`XACK`, then `XDEL`). When `XACK` settles nothing (another worker reclaimed the
-  delivery and settled it first), it does nothing and logs a warning.
+  delivery and settled it first), it returns `false`, changes nothing and logs a warning.
 - **`release()`** settles the failed delivery and queues the next attempt — at once or delayed — in **one Lua
   script**: a crash between the two steps cannot drop the message. A delivery already settled elsewhere is not queued again: the script returns
-  without queueing, and the driver logs a warning.
+  without queueing, `release()` returns `false` and the driver logs a warning.
 
-`acknowledge()` and `release()` throw `QueueException` when the envelope carries no receipt.
+`acknowledge()` and `release()` return `true` when they settled the delivery. They throw `QueueException` when the envelope carries no receipt.
 
 ### `RedisStreams\StreamOptions`
 
@@ -499,7 +507,8 @@ The defaults and bounds are the typed constants of `Waffle\Commons\Console\Queue
 **What it does with each message:**
 
 - It hands the message to the handler of its class. Each message continues the trace of the code that dispatched it.
-- **Handled:** the message is acknowledged.
+- **Handled:** the message is acknowledged. When `acknowledge()` returns `false`, another worker settled the delivery
+  first: the worker logs a warning and reports it, since the message may have been handled twice.
 - **Failed:** the delivery is released for another attempt after `min(3600, backoff × 2^attempts)` seconds (the
   exponent stops growing after 12 doublings). Once `--max-attempts` deliveries have failed, the message goes to the
   dead-letter store with its envelope and the reason, and is acknowledged.

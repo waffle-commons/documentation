@@ -14,9 +14,10 @@ Backend-neutral pool. Leases a `ConnectionInterface` and reclaims it on release.
 ```php
 public function acquire(): ConnectionInterface;            // ping-before-dispense; reconnects transparently
 public function release(ConnectionInterface $connection): void; // return to idle (fail-soft on a foreign lease)
+public function reset(): void;                             // from ResettableInterface: borrowed leases back to idle, open transaction rolled back, request scope ended
 ```
 
-Implementations are expected to also implement `Waffle\Commons\Contracts\Service\ResettableInterface` so the kernel can recycle handles between worker requests. `acquire()` throws a `Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface` when no healthy connection can be established.
+`ConnectionPoolInterface extends Waffle\Commons\Contracts\Service\ResettableInterface`, so every pool carries `reset()` and the kernel recycles handles between worker requests. `acquire()` throws a `Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface` when no healthy connection can be established.
 
 ### `RelationalConnectionPoolInterface extends ConnectionPoolInterface`
 
@@ -43,17 +44,17 @@ public function acquire(): RedisConnectionInterface;
 A lease is a thin, immutable view over an underlying driver handle. `ConnectionInterface`:
 
 ```php
-public function kind(): ConnectionKind;  // Pdo | Redis | Stream
-public function isAlive(): bool;         // liveness probe; false ⇒ pool culls + re-establishes
-public function id(): int;               // stable identity (the underlying handle's spl_object_id)
+public function isAlive(): bool;         // liveness probe; false ⇒ pool culls + re-establishes; MUST NOT throw
 ```
+
+`ConnectionInterface` has a single method: a lease no longer exposes `kind()` or `id()`. The pools key their handles by the underlying handle's `spl_object_id()` internally.
 
 - `PdoConnectionInterface extends ConnectionInterface` adds `public function pdo(): PDO;` — the single typed escape hatch to the live, exception-error-mode handle. The `PDO` import is confined to this one file so the contracts perimeter is preserved.
 - `RedisConnectionInterface extends ConnectionInterface` adds `public function client(): object;` — typed `object` so `ext-redis` (`\Redis`/`\Relay`) stays out of the contracts perimeter.
 
 ### Enums & diagnostics
 
-- `ConnectionKind: string` — `Pdo 'pdo'`, `Redis 'redis'`, `Stream 'stream'`. Labels a handle for the orphaned-connection tracer.
+- `ConnectionKind: string` — `Pdo 'pdo'`, `Redis 'redis'`, `Stream 'stream'`. Labels a handle for the orphaned-connection tracer (the pools pass it to `trackOpen()`; it is not a method of the lease).
 - `ConnectionTrackerInterface extends ResettableInterface` — the optional DIAG-03 dev-only ledger. `trackOpen(string $id, ConnectionKind $kind): void`, `trackClose(string $id): void`, `openConnections(): array` (`list<array{id: string, kind: ConnectionKind}>`). Production omits the tracker entirely (zero overhead).
 
 ## Relational pool — `Waffle\Commons\Data\Connection\PDOConnectionPool`
@@ -115,10 +116,10 @@ public function activeCount(): int;
 
 ## Lease implementations (`Waffle\Commons\Data\Connection`)
 
-`final readonly` views minted by the pools; identity is the underlying handle's `spl_object_id()`.
+`final readonly` views minted by the pools; the pools identify them by the underlying handle's `spl_object_id()`.
 
-- **`PdoConnection`** — `__construct(PDO $pdo, string $pingQuery = 'SELECT 1')`. `pdo(): PDO`, `kind(): ConnectionKind` (`Pdo`), `id(): int`, `isAlive(): bool` (runs `pingQuery`, `closeCursor()`, catches `PDOException`).
-- **`RedisConnection`** — `__construct(object $client, Closure $healthCheck)`. `client(): object`, `kind(): ConnectionKind` (`Redis`), `id(): int`, `isAlive(): bool` (delegates to `$healthCheck`).
+- **`PdoConnection`** — `__construct(PDO $pdo, string $pingQuery = 'SELECT 1')`. `pdo(): PDO`, `isAlive(): bool` (runs `pingQuery`, `closeCursor()`, catches `PDOException`).
+- **`RedisConnection`** — `__construct(object $client, Closure $healthCheck)`. `client(): object`, `isAlive(): bool` (delegates to `$healthCheck`).
 
 ## Failsafe transaction middleware — `Waffle\Commons\Data\Middleware\TransactionIsolationMiddleware`
 

@@ -33,7 +33,7 @@ Two design rules keep this honest:
 - **Injection safety is structural, not disciplinary.** No compiler ever concatenates an operand into query text — SQL gets bound `?` parameters (typed `PARAM_BOOL`/`PARAM_INT`/`PARAM_NULL` at the driver), GraphQL gets declared variables, Mongo gets a data-bound filter document. Identifiers are quoted-and-escaped per dialect; GraphQL names are validated against the grammar.
 - **A backend that cannot honour a clause rejects it loudly.** The key-value compiler refuses projections, orderings and pagination; the Cassandra compiler refuses non-CQL operators and `OFFSET`. A caller can never believe a backend is filtering when it is not — that is the difference between an abstraction and a lie.
 
-The *fetch-simple-then-filter* strategy (Firestore's non-equality clauses, the flat-file store) is implemented once, in the `InMemoryEvaluator`, with SQL-faithful semantics (`NULL` never satisfies a range; strict equality; nulls sort first deterministically).
+The *fetch-simple-then-filter* strategy (Firestore's non-equality clauses, the flat-file store) is implemented once, in the `InMemoryEvaluator`, with SQL-faithful semantics (`NULL` never satisfies a range; strict equality; nulls sort first deterministically; a `null` operand with `eq()`/`neq()` means `IS NULL` / `IS NOT NULL` on every backend, and `save()` with an identity is an upsert on every backend).
 
 ## The repository layer: typed, stateless, streaming
 

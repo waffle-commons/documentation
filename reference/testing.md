@@ -1,6 +1,6 @@
 # Testing Reference (`waffle-commons/testing`)
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *Kernel testing bridge and test doubles (TEST-01)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Kernel testing bridge and test doubles (TEST-01)*
 > **Requires:** PHP 8.5+, PHPUnit ^12.5. A development package: `composer require --dev waffle-commons/testing`.
 > Depends only on `waffle-commons/contracts` and the PSR interfaces; PHPUnit is permitted in
 > `Waffle\Commons\Testing\PHPUnit` only.
@@ -143,7 +143,9 @@ final class InMemoryQueue implements QueueDispatcherInterface, QueueConsumerInte
         private readonly ClockInterface $clock,
     ) {}
 
-    // dispatch(), receive(), acknowledge(), release(): the queue contracts
+    // dispatch(), receive(): the queue contracts
+    public function acknowledge(Envelope $envelope): bool;
+    public function release(Envelope $envelope, DateTimeImmutable $availableAt): bool;
     public function reclaim(): void;
     /** @return list<Envelope> */
     public function dispatched(?string $queue = null): array;
@@ -179,7 +181,13 @@ final class InMemoryLimiterStateStorage implements LimiterStateStorageInterface
   test can exercise retries, fallbacks and circuit breakers without a real outage. `pending()` counts the answers not
   used yet.
 - `InMemoryQueue::reclaim()` plays the recovery after a worker crash: the deliveries handed out and never settled come
-  back. Settling a delivery it never handed out, or settling one twice, throws `UnknownDeliveryException`.
+  back.
+- `acknowledge()` and `release()` return `bool` (since 0.1.0-beta8), as `QueueConsumerInterface` declares: `true` when
+  the call settled the delivery, `false` when its receipt is not, or no longer, in flight (settled already, or never
+  handed out) — nothing changes, and `release()` queues no next attempt. `UnknownDeliveryException` now means one thing:
+  the envelope carries no receipt, so it was never received.
+- `InMemoryQueue` refuses a queue name outside the contracts' `QueueDispatcherInterface::QUEUE_NAME_PATTERN`, as the
+  Redis Streams driver does, with `InvalidQueueNameException`: a test cannot pass with a name production rejects.
 
 ## 4. Exceptions (`Waffle\Commons\Testing\Exception`)
 
@@ -189,7 +197,8 @@ final class InMemoryLimiterStateStorage implements LimiterStateStorageInterface
 | `InvalidJsonException` | `UnexpectedValueException` | `TestResponse::json()` on a body that is not a JSON object or list. |
 | `UnexpectedRequestException` | `LogicException` | The code under test sent a request `ReplayClient` has no answer for. Deliberately **not** a PSR-18 exception, so code that handles upstream failures cannot swallow it. |
 | `SimulatedNetworkException` | `RuntimeException`, PSR-18 `NetworkExceptionInterface` | The network failure `addNetworkError()` queued. |
-| `UnknownDeliveryException` | `LogicException`, `QueueExceptionInterface` | A delivery `InMemoryQueue` never handed out was settled, or one was settled twice. |
+| `UnknownDeliveryException` | `LogicException`, `QueueExceptionInterface` | `acknowledge()` or `release()` got an envelope that carries no receipt: it was never received. A receipt no longer in flight returns `false` instead. |
+| `InvalidQueueNameException` | `InvalidArgumentException`, `QueueExceptionInterface` | `InMemoryQueue` got a queue name no driver accepts (`dispatch()` and `receive()`). |
 
 ## 5. Worker safety
 

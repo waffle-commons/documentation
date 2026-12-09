@@ -62,13 +62,18 @@ Static factory producing `Comparison` predicates (centralises field validation; 
 
 | Factory | Operator |
 | :--- | :--- |
-| `Criteria::eq($field, $value)` | `=` |
-| `Criteria::neq($field, $value)` | `<>` |
+| `Criteria::eq($field, $value)` | `=` (`IS NULL` for a `null` operand) |
+| `Criteria::neq($field, $value)` | `<>` (`IS NOT NULL` for a `null` operand) |
 | `Criteria::gt` / `gte` / `lt` / `lte` | `>` / `>=` / `<` / `<=` |
 | `Criteria::like($field, $value)` | `LIKE` |
 | `Criteria::in($field, $values)` / `notIn(...)` | `IN` / `NOT IN` (non-empty value list) |
 
 A blank field name, or an empty `in`/`notIn` value set, throws `\InvalidArgumentException`.
+
+**Null operand** (`ComparisonInterface::$values` is `list<int|float|string|bool|null>`). A `null` operand is valid only with `Equal` and `NotEqual`, where it means `IS NULL` and `IS NOT NULL` on every backend (since 0.1.0-beta8). A compiler rejects a `null` operand with any other operator, a set operator (`IN`, `NOT IN`) included, or on a backend without null tests, with `\InvalidArgumentException`:
+
+- SQL compilers emit `IS NULL` / `IS NOT NULL` (`= ?` bound to `null` matched no row); the GraphQL compiler emits `_is_null`; MongoDB, Firestore and the in-memory evaluator test for null natively, and the in-memory evaluator checks before reading any row.
+- The Cassandra compiler rejects any `null` operand: CQL has no null test.
 
 ### Enums (relocated to contracts in Beta-3 — ⚠️ BC)
 
@@ -88,10 +93,27 @@ public function findOne(QueryInterface $query): ?object;   // T|null — bounds 
 public function stream(QueryInterface $query): Generator;  // Generator<int, T> — §4.1 buffer streaming
 
 // WritableRepositoryInterface (write) extends RepositoryInterface
-public function save(object $entity): void;                // INSERT (null identity) or UPDATE/upsert
+public function save(object $entity): void;                // INSERT (null identity) or upsert (non-null identity)
 public function delete(object $entity): void;
 public function findById(int|string $id): ?object;         // T|null
 ```
+
+**`save()` is an upsert (since 0.1.0-beta8).** A `null` identity inserts a new record. A non-null identity persists the entity whether or not a record with that identity exists: it inserts when none does, and updates the record that holds it otherwise. The identity column is never part of the update. An implementation that cannot upsert throws a `DatabaseExceptionInterface` when nothing was written: `save()` never returns without persisting. A backend-assigned identity (null-identity insert) is not reported back; give the entity a client-generated identity when you need it. The conflict target per backend:
+
+| Backend | `save()` with an identity |
+| :--- | :--- |
+| MySQL, MariaDB | `INSERT … ON DUPLICATE KEY UPDATE` (`SQLWriteCompiler::compileUpsert()`) |
+| PostgreSQL, SQLite (3.24 or later) | `INSERT … ON CONFLICT ({idField}) DO UPDATE SET … = excluded.…`; the conflict target is the identity column |
+| SQL Server | `MERGE … WITH (HOLDLOCK)`, so two concurrent upserts cannot both insert |
+| Oracle | `MERGE … USING (SELECT … FROM DUAL)` |
+| GraphQL (Hasura-style) | `insert_{target}_one(object: …, on_conflict: {constraint: {target}_pkey, update_columns: […]})` (`GraphQLMutationCompiler::compileUpsert()`). The conflict target is the primary-key constraint under its **default name**, `{target}_pkey`: a target whose key constraint is named otherwise fails at the server, and `save()` throws |
+| MongoDB | replace-upsert by the identity field |
+| Cassandra | a CQL `INSERT`, itself an upsert |
+| Key-value (Redis, DynamoDB) | `set` of the document under its key; an identity is mandatory (no auto-id) |
+| Firestore | creates or replaces the document under its id |
+| JSON file | the row with a matching identity is replaced, otherwise appended |
+
+The SQL upsert throws `\InvalidArgumentException` when the row has no column besides the identity.
 
 Writes go through a pure **Data Mapper** — no Active Record. `Waffle\Commons\Contracts\Data\Mapper\DataMapperInterface` (`@template T of object`):
 

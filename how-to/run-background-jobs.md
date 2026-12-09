@@ -1,6 +1,6 @@
 # How to Run Background Jobs
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *A Redis Streams queue and the `queue:work` worker (QUEUE-01, QUEUE-02, QUEUE-03)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *A Redis Streams queue and the `queue:work` worker (QUEUE-01, QUEUE-02, QUEUE-03)*
 
 This guide moves work out of the request: a controller dispatches a message, a separate worker process handles it,
 retries it when it fails, and keeps it in a dead-letter store when it keeps failing. Every class and option named
@@ -72,7 +72,9 @@ final readonly class SendInvoiceHandler implements MessageHandlerInterface
 ```
 
 Throwing fails the delivery: the worker retries it later. Keep a handler well under 60 seconds (the claim idle time,
-`StreamOptions::DEFAULT_CLAIM_IDLE_MS`), or another worker reclaims the message while it still runs.
+`StreamOptions::DEFAULT_CLAIM_IDLE_MS`), or another worker reclaims the message while it still runs. The reclaiming worker settles it first: when the slow
+worker finishes, its own `acknowledge()` or `release()` returns `false` and changes nothing; `queue:work` logs a warning
+and reports that the message was settled elsewhere (it may have been handled twice, so keep handlers idempotent).
 
 ## 2. Wire the worker
 
@@ -248,4 +250,4 @@ self::assertInstanceOf(SendInvoice::class, $queue->dispatched()[0]->message);
 ```
 
 To test a handler, call `handle()` directly with a message and an `Envelope`; `InMemoryQueue` can also serve a worker
-(`receive()`, `acknowledge()`, `release()`, and `reclaim()` to play a crash).
+(`receive()`, `acknowledge()`, `release()`, and `reclaim()` to play a crash). `acknowledge()` and `release()` return `true` when they settled the delivery, `false` when it was settled already.

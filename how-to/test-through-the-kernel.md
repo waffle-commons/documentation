@@ -1,6 +1,6 @@
 # How to Test Through the Kernel
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *In-process requests through the real pipeline, with test doubles (TEST-01)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *In-process requests through the real pipeline, with test doubles (TEST-01)*
 
 A controller unit test bypasses the pipeline: it never sees the trusted-host check, the authentication bridge, the
 fail-closed security layer or the DTO hydration — the places where a request is most often refused. This guide tests
@@ -128,6 +128,6 @@ that handles upstream failures cannot swallow it, so an unplanned call fails the
 ## 5. Test a queue worker without Redis
 
 `InMemoryQueue` is also a consumer: `receive()` hands out what was dispatched (following the clock, never blocking),
-`acknowledge()` and `release()` settle a delivery, and `reclaim()` plays a worker crash. Pair it with
+`acknowledge()` and `release()` settle a delivery and return `true` when they did (`false` when its receipt is no longer in flight: settled already, so nothing changed), and `reclaim()` plays a worker crash. A queue name no driver accepts throws `InvalidQueueNameException`, as in production. Pair it with
 `InMemoryFailedMessageStore` to check what lands in the dead-letter store
 ([How to Run Background Jobs](run-background-jobs.md#7-test-it)).
