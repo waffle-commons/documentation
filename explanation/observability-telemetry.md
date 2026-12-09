@@ -14,7 +14,7 @@ Every instrumentation point in the framework — the request root span, the outb
 - `Waffle\Commons\Contracts\Telemetry\TracerInterface` — starts spans, exposes the active context;
 - `Waffle\Commons\Contracts\Telemetry\SpanInterface` / `SpanContextInterface` — a timed unit of work and its W3C identity;
 - `Waffle\Commons\Contracts\Telemetry\TextMapPropagatorInterface` — injects/extracts trace context across HTTP headers;
-- `Waffle\Commons\Contracts\Telemetry\Metrics\MetricsRegistryInterface` — counters, gauges, histograms.
+- `Waffle\Commons\Contracts\Telemetry\Metrics\MetricsRegistryInterface` — counters, gauges and observed values (stored as summaries; there is no histogram type).
 
 Each of these contracts ships with an **inert default that does nothing**: `NullTracer` returns a `NullSpan` whose mutators are empty methods, `NullSpanContext` is the all-zero W3C context, `NullTextMapPropagator` injects and extracts nothing, and `NullMetricsRegistry` records nothing. Because these defaults are the wiring default, instrumentation sprinkled through the hot path costs next to nothing until a real backend is bound. You pay for observability only when you opt in.
 
@@ -46,11 +46,11 @@ The `traceparent` format (`00-<32-hex-trace>-<16-hex-span>-<2-hex-flags>`) is th
 The hard problem with metrics under a resident worker is that a counter must *accumulate* across requests, but the worker-mode statelessness mandate forbids cumulative state on the worker heap (that is precisely the kind of growth `igor-php` audits against). Waffle resolves the tension by keeping every cumulative value **out of the worker heap entirely**, in APCu shared memory:
 
 - `MetricsRegistry` (the `MetricsRegistryInterface` implementation) writes every `increment` / `gauge` / `observe` into a `MetricStoreInterface`; the production binding `ApcuMetricStore` keeps those values in APCu, so a single `/waffle-metrics` scrape aggregates the contributions of **every worker on the instance**, and the registry instance itself stays `final readonly` with no mutable field.
-- The **collectors** are stateless by a different mechanism: rather than accumulate, they sample live values at scrape time. `MemoryCollector` reads `memory_get_usage()` / `memory_get_peak_usage()`, `GcCollector` reads `gc_status()`, and `PoolUtilizationCollector` reads a bound `PoolStatsInterface`. They hold no state because they read the world fresh on every `collect()`.
+- The **collectors** are stateless by a different mechanism: rather than accumulate, they sample live values at scrape time. `MemoryCollector` reads `memory_get_usage()` / `memory_get_peak_usage()`, `GcCollector` reads `gc_status()`, and `PoolUtilizationCollector` reads a bound `PoolStatsInterface` (no shipped pool implements it, so it reports zeros). They hold no state because they read the world fresh on every `collect()`.
 
 `observe()` is stored as a Prometheus-style summary — a `<name>_sum` counter plus a `<name>_count` counter — so a downstream mean (e.g. average request duration) is derivable without keeping a histogram in memory. The metric descriptor (name, type, labels) is JSON-encoded into the store key and reconstructed at export time, so the registry needs no schema registry of its own.
 
-When APCu is unavailable the wiring falls back to the contract `NullMetricsRegistry`, so a missing extension downgrades gracefully to no-op cumulative metrics rather than failing the boot — the live gauges (memory, GC, pool) still render, because those collectors don't need the store.
+When APCu is unavailable the wiring falls back to the contract `NullMetricsRegistry`, so a missing extension downgrades gracefully to no-op cumulative metrics rather than failing the boot — the live gauges (memory, GC) still render, because those collectors don't need the store.
 
 ## The metrics endpoint is fail-closed by design
 

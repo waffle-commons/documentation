@@ -78,9 +78,10 @@ $client = $client->withProxy('http://egress.internal:3128');
 - **How long it waits:** exponential backoff with full jitter, capped at `max_delay_ms`. A numeric
   `Retry-After` from the upstream may exceed the cap when it fits the remaining budget.
 - **The hard bound:** no wait starts once `budget_ms` would be exceeded; the last response or failure is
-  returned instead. Retries cannot multiply the worst case. The budget itself is at most one day
-  (`RetryingClient::MAX_BUDGET_MS`, 86 400 000 ms): a larger one throws `\InvalidArgumentException` when the
-  `RetryingClient` is built, so a mistyped `budget_ms` fails at boot.
+  returned instead. Retries cannot multiply the worst case. The budget itself is at most two minutes
+  (`RetryPolicy::MAX_BUDGET_MS`, 120 000 ms; `RetryingClient::MAX_BUDGET_MS` is deprecated since
+  `0.1.0-beta8`, removed in `1.0.0-RC1`): a larger one, like any value outside the policy's bounds, throws
+  `\InvalidArgumentException` when the `RetryPolicy` is built, so a mistyped `budget_ms` fails at boot.
 - **Every attempt is a new transfer** through the inner client, so the SSRF guard resolves, validates and
   pins the host again — DNS can change between attempts.
 
@@ -121,7 +122,8 @@ protect nothing.
   ```
 - An open circuit fails fast with `CircuitOpenException`, code `503`, before any connection is opened. The
   error handler renders that status.
-- After the cool-down the circuit is half-open: `half_open_trials` calls go through; a success closes the
+- After the cool-down the circuit is half-open: `half_open_trials` calls go through (1 to
+  `CircuitBreakerPolicy::MAX_HALF_OPEN_TRIALS`, `10`); a success closes the
   circuit, a failure opens it again.
 - **When Redis itself is down**, the breaker behaves as closed: calls go through, with a warning and the
   `waffle_circuit_storage_errors_total` metric. Failing fast would turn a Redis outage into an outage of

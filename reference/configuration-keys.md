@@ -97,17 +97,19 @@ Read by the skeleton's `App\Factory\HttpClientFactory`; a missing key takes the 
 | `waffle.http_client.resilience.connect_timeout_ms` | int | `1000` | `1000` | 1 to 30 000 (`TimeoutPolicy`) |
 | `waffle.http_client.resilience.total_timeout_ms` | int | `10000` | `10000` | 1 to 120 000 |
 | `waffle.http_client.resilience.max_attempts` | int | `3` | `3` | 1 to 10, the first attempt included (`RetryPolicy`) |
-| `waffle.http_client.resilience.base_delay_ms` | int | `100` | `100` | ≥ 1 |
-| `waffle.http_client.resilience.max_delay_ms` | int | `2000` | `2000` | ≥ 1; a `Retry-After` may exceed it within the budget |
-| `waffle.http_client.resilience.budget_ms` | int | `15000` | `15000` | ≥ 1; no wait starts past it |
+| `waffle.http_client.resilience.base_delay_ms` | int | `100` | `100` | 1 to 60 000; at most `max_delay_ms` |
+| `waffle.http_client.resilience.max_delay_ms` | int | `2000` | `2000` | 1 to 60 000; at most `budget_ms`; a `Retry-After` may exceed it within the budget |
+| `waffle.http_client.resilience.budget_ms` | int | `15000` | `15000` | 1 to 120 000; no wait starts past it |
 | `waffle.http_client.resilience.retry_non_idempotent` | bool | `false` | `false` | `true` also retries `POST` / `PATCH` |
 | `waffle.http_client.breaker.enabled` | bool | `true` | off | Anything but `true` builds no breaker. |
 | `waffle.http_client.breaker.failure_rate_percent` | int | `50` | `50` | 1 to 100 (`CircuitBreakerPolicy`) |
-| `waffle.http_client.breaker.minimum_calls` | int | `10` | `10` | ≥ 1 |
+| `waffle.http_client.breaker.minimum_calls` | int | `10` | `10` | ≥ 1 (no ceiling) |
 | `waffle.http_client.breaker.window_seconds` | int | `60` | `60` | 1 to 3 600 |
 | `waffle.http_client.breaker.cool_down_seconds` | int | `30` | `30` | 1 to 3 600 |
-| `waffle.http_client.breaker.half_open_trials` | int | `1` | `1` | ≥ 1 |
+| `waffle.http_client.breaker.half_open_trials` | int | `1` | `1` | 1 to 10 |
 | `waffle.http_client.breaker.redis_dsn` | string | `%env(REDIS_DSN)%` | `redis://127.0.0.1:6379` | *Added `0.1.0-beta7`.* |
+
+The bounds come from `RetryPolicy`, `TimeoutPolicy` and `CircuitBreakerPolicy` in `waffle-commons/contracts` (`contracts/BC-POLICY.md` states what is stable). A value outside its range, or a base delay above the cap, or a cap above the budget, throws `\InvalidArgumentException` when the policy is built: the boot fails.
 
 ## Universal Authentication Bridge — RFC-021
 

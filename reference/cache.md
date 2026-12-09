@@ -103,6 +103,30 @@ final readonly class RedisCache implements CacheInterface, StampedeProtectionInt
 
 `Waffle\Commons\Cache\Trait\StampedeAwareTrait` implements probabilistic early-expiration ("XFetch") to prevent thundering-herd misses under high concurrent load. Adapters that wish to opt in declare `implements StampedeProtectionInterface` and `use StampedeAwareTrait;`.
 
+`StampedeProtectionInterface` (`contracts/src/Cache/StampedeProtectionInterface.php`) has one method, which `RedisCache` and `FileCache` implement with exactly this signature:
+
+```php
+/**
+ * @template T of string|int|float|bool|array<array-key, string|int|float|bool|array|null>|null
+ *
+ * @param callable(): T $callback
+ *
+ * @return T
+ */
+public function compute(
+    string $key,
+    callable $callback,
+    int $ttl,
+    float $beta = Constant::DEFAULT_BETA,
+): string|int|float|bool|array|null;
+```
+
+- **No lock.** XFetch spreads recomputation over time; it does not serialize it. On a miss, or when the early-recompute draw fires, every worker that sees it runs `$callback`, so it may run more than once at a time across workers: keep it free of side effects. The contract allows an implementation to lock (`An implementation MAY lock`); neither shipped adapter does.
+- **Value types.** `$callback` returns a `string`, `int`, `float`, `bool`, `array` (of the same scalar types, nested arrays and `null`) or `null`; `compute()` returns the same type (`T`). Values follow the cache's JSON rule: a value JSON cannot encode is returned, and its entry is deleted.
+- **`$ttl`** is in seconds. A `$ttl` of `0` or less returns the value and deletes the entry.
+- **`$beta`** tunes early recomputation: `0.0` or less disables it, `1.0` (`Constant::DEFAULT_BETA`) is canonical XFetch, higher values recompute earlier.
+- An exception thrown by `$callback` propagates and the entry stays as it was. `compute()` throws `InvalidCacheKeyExceptionInterface` for a key that breaks the PSR-16 rules and `CacheBackendUnavailableExceptionInterface` when the backend cannot be reached.
+
 ## Exceptions
 
 All inherit from `Waffle\Commons\Cache\Exception\CacheException` and implement `Waffle\Commons\Contracts\Cache\Exception\CacheExceptionInterface`:

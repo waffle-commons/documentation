@@ -26,7 +26,7 @@ apc.enabled=1
 apc.enable_cli=1
 ```
 
-Without APCu the wiring falls back to the no-op `NullMetricsRegistry`: live gauges (memory, GC, pool) still render, but counters stay flat.
+Without APCu the wiring falls back to the no-op `NullMetricsRegistry`: live gauges (memory, GC) still render, but counters stay flat. The pool gauges render too, at zero: no shipped pool implements `PoolStatsInterface` yet.
 
 ## 2. Wire the metrics registry and the `/waffle-metrics` endpoint
 

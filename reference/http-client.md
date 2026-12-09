@@ -190,13 +190,16 @@ through them. Guide: [How to: Make Outbound Calls Resilient](../how-to/make-outb
 ```php
 final readonly class RetryingClient implements ClientInterface, SettlingClientInterface
 {
-    /** The longest retry budget a policy may carry here: one day, in milliseconds. */
+    /**
+     * The longest retry budget a policy could carry here: one day, in milliseconds.
+     *
+     * @deprecated since 0.1.0-beta8: use RetryPolicy::MAX_BUDGET_MS; removed in 1.0.0-RC1
+     */
+    #[\Deprecated(message: 'use RetryPolicy::MAX_BUDGET_MS', since: '0.1.0-beta8')]
     public const int MAX_BUDGET_MS = 86_400_000;
 
     /**
      * @param (Closure(int): void)|null $sleep Waits the given milliseconds; `usleep` when null.
-     *
-     * @throws InvalidArgumentException When the policy's budget exceeds MAX_BUDGET_MS.
      */
     public function __construct(
         private ClientInterface $inner,
@@ -204,18 +207,17 @@ final readonly class RetryingClient implements ClientInterface, SettlingClientIn
         private ?Closure $sleep = null,
     ) {}
 
-    /**
-     * A copy with another policy: the per-request override is an immutable wither.
-     *
-     * @throws InvalidArgumentException When the policy's budget exceeds MAX_BUDGET_MS.
-     */
+    /** A copy with another policy: the per-request override is an immutable wither. */
     public function withPolicy(RetryPolicy $policy): self;
 }
 ```
 
-- A policy whose `budgetMs` exceeds `MAX_BUDGET_MS` (one day) is refused with `\InvalidArgumentException`, at
-  construction and in `withPolicy()` (*since `0.1.0-beta8`*): every wait computed from the budget stays in the
-  integer range. An application that reads the budget from configuration fails at boot on a larger value.
+- `RetryingClient::MAX_BUDGET_MS` (one day) is **deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`**: the
+  client no longer checks it. The ceiling is `RetryPolicy::MAX_BUDGET_MS` (`120_000` ms, two minutes): the
+  `RetryPolicy` constructor refuses a larger `budgetMs` with `\InvalidArgumentException`, so an application that
+  reads the budget from configuration fails at boot on a larger value. The policy bounds both sides: 1 to
+  `RetryPolicy::MAX_ATTEMPTS` (`10`) attempts, a base delay and a cap of 1 to `RetryPolicy::MAX_DELAY_MS`
+  (`60_000`) ms, and base delay ≤ cap ≤ budget. See `contracts/BC-POLICY.md` for what is stable.
 
 - Retries a transport failure (`NetworkExceptionInterface`) or a `429` / `502` / `503` / `504`
   (`RetryPolicy::RETRYABLE_STATUSES`), for `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE` only, unless the

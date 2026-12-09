@@ -64,7 +64,7 @@ Default `NullTextMapPropagator` injects nothing and extracts nothing. The real W
 ```php
 /** @param array<string, string> $labels */
 public function increment(string $name, float $value = 1.0, array $labels = []): void; // monotonic counter
-public function observe(string $name, float $value, array $labels = []): void;          // histogram/summary observation
+public function observe(string $name, float $value, array $labels = []): void;          // a value observed; stored as a summary (sum + count), not a histogram
 public function gauge(string $name, float $value, array $labels = []): void;            // absolute point-in-time value
 ```
 
@@ -95,11 +95,11 @@ public function __construct(
 
 ### `Waffle\Commons\Contracts\Telemetry\Metrics\PoolStatsInterface`
 
-Live connection-pool utilisation, sampled for the endpoint: `activeLeases(): int`, `idle(): int`, `capacity(): int`. Until a real pool is bound, the collector reports zeros.
+Live connection-pool utilisation, sampled for the endpoint: `activeLeases(): int`, `idleConnections(): int`, `capacity(): int`. **No pool shipped in `0.1.0-beta8` implements it**, so `PoolUtilizationCollector` reports zeros until an application binds its own implementation; a pool may implement it in a later minor without breaking anything. A snapshot never breaks `activeLeases() + idleConnections() <= capacity()`.
 
 ### `Waffle\Commons\Contracts\Telemetry\Metrics\Enum\MetricType: string`
 
-`Counter 'counter'` · `Gauge 'gauge'` · `Histogram 'histogram'`.
+`Counter 'counter'` · `Gauge 'gauge'`. There is no `Histogram` case: the enum is open, so a later v1.x minor may add one (a bucketed histogram would come with a sample shape that carries its buckets), and code that matches on it keeps a default arm. See `contracts/BC-POLICY.md`.
 
 ## Metrics registry — `Waffle\Commons\Telemetry\Metric\MetricsRegistry`
 
@@ -148,7 +148,7 @@ All `final readonly`, all `MetricsCollectorInterface`. They sample live values a
 | :--- | :--- | :--- |
 | `MemoryCollector` | `()` | `waffle_memory_usage_bytes` (Gauge), `waffle_memory_peak_bytes` (Gauge) — real memory via `memory_get_usage(true)` / `memory_get_peak_usage(true)` |
 | `GcCollector` | `()` | `waffle_gc_runs_total` (Counter), `waffle_gc_collected_total` (Counter), `waffle_gc_roots` (Gauge) — from `gc_status()` |
-| `PoolUtilizationCollector` | `(?PoolStatsInterface $pool = null)` | `waffle_db_pool_active` (Gauge), `waffle_db_pool_idle` (Gauge), `waffle_db_pool_capacity` (Gauge) — zeros until a pool is bound |
+| `PoolUtilizationCollector` | `(?PoolStatsInterface $pool = null)` | `waffle_db_pool_active` (Gauge), `waffle_db_pool_idle` (Gauge), `waffle_db_pool_capacity` (Gauge) — zeros: no shipped pool implements `PoolStatsInterface` |
 
 The request middleware also feeds dynamic series into the registry (which is itself a collector):
 
@@ -307,7 +307,7 @@ X-Waffle-Queries: 0
 > forbids, and nothing in the package uses them any more. Narrow the value in place instead: an `is_*()` check on
 > the value, or on its array slot.
 
-A tiny static type-coercion helper for the inherently-`mixed` returns of APCu and `json_decode()`. Each method narrows with `is_*()` (or `array_filter` with a typed predicate) so callers never assign or cast `mixed` directly — keeping the analyzer clean without suppressions: `toFloat()`, `toString()`, `toArray()`, `toStringList()`, `toStringMap()`.
+A tiny static type-coercion helper for the inherently-`mixed` returns of APCu and `json_decode()`. Each method takes a `mixed` parameter, narrows it with `is_*()` (or `array_filter` with a typed predicate) and returns the typed fallback (`0.0`, `''`, `[]`) when the value is of another type. Only its own test calls it now: `toFloat()`, `toString()`, `toArray()`, `toStringList()`, `toStringMap()`.
 
 ## Worker-safety contract
 

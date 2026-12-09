@@ -1,6 +1,6 @@
 # Tutorial: First Steps with Async Work and Telemetry (`0.1.0-beta6`)
 
-In this lesson you will take work **off the user-perceived latency path** with Waffle's finish-request deferral (`waffle-commons/async`), then make the resident worker **observable**: you will scrape the Prometheus `/waffle-metrics` endpoint, watch its counters grow, and read the memory and pool gauges that prove the worker stays flat between requests.
+In this lesson you will take work **off the user-perceived latency path** with Waffle's finish-request deferral (`waffle-commons/async`), then make the resident worker **observable**: you will scrape the Prometheus `/waffle-metrics` endpoint, watch its counters grow, and read the memory gauges that prove the worker stays flat between requests.
 
 **You will need:** a running skeleton project with the Redis service wired — steps 1–3 of [Your First Secured CRUD Endpoint](first-secured-crud-endpoint.md) get you there (the database is not needed for this lesson). Expect 30–45 minutes.
 
@@ -169,7 +169,7 @@ What to look for, and why each one exists:
 | `waffle_http_request_duration_seconds` | summary | Request latency as observed by `TracingMiddleware`. Note your deferred task's `sleep(1)` does **not** show up here — deferral is off the measured path too. |
 | `waffle_memory_usage_bytes` / `waffle_memory_peak_bytes` | gauge | Worker memory, sampled at scrape time. Scrape, send traffic, scrape again: it stays **flat**. That is the `ΔM = 0` invariant — the runtime cousin of the static `wfl igor` audit. |
 | `waffle_gc_runs_total` / `waffle_gc_collected_total` / `waffle_gc_roots` | counter / gauge | PHP's cycle collector. A steadily climbing `gc_collected_total` under flat traffic is the classic smell of cyclic garbage churn. |
-| `waffle_db_pool_active` / `waffle_db_pool_idle` / `waffle_db_pool_capacity` | gauge | The RFC-022 connection pool. In this lesson they sit at zero (no database traffic); after the CRUD tutorial's writes they show leases being taken and returned. `active` pinned at capacity is your leak alarm. |
+| `waffle_db_pool_active` / `waffle_db_pool_idle` / `waffle_db_pool_capacity` | gauge | The RFC-022 connection pool. They always read zero for now: the gauges exist, but no pool shipped in `0.1.0-beta8` implements `PoolStatsInterface`, so the collector has nothing to sample until your application binds its own implementation. Do not expect them to move in this lesson. |
 
 ## 7. (Optional) allow a real Prometheus in
 
@@ -193,7 +193,7 @@ It only helps a scraper that reaches the worker directly. A request carrying a p
 
 - A `DeferredTaskInterface` task and a handler that defers it — response in milliseconds, work done after the flush, verified in the logs.
 - A working Prometheus scrape of `/waffle-metrics`, including its fail-closed `404` posture from outside.
-- A first operator's reading of the memory, GC, and pool gauges — and the observed `ΔM = 0` flat-memory behaviour of a resident worker.
+- A first operator's reading of the memory and GC gauges — and the observed `ΔM = 0` flat-memory behaviour of a resident worker.
 
 ## Where to go next
 
