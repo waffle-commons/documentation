@@ -25,7 +25,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
   `reference/console.md` (usage errors exit 64); `reference/security.md`, the CSRF explanation and the rate-limit
   how-to (the length-prefixed MAC input, IPv6 prefix keys, refusal logging); `reference/serializer.md`
   (`requireWriteProtected`); `reference/http-client.md` and the resilience how-to (the SSRF guard on by default,
-  `withProxy()`, the counted statuses, `withCircuitGroup()`, numeric IPv4 shorthands refused, the one-day budget
+  `withProxy()`, the counted statuses, `withCircuitGroup()`, numeric IPv4 shorthands refused, the retry budget
   cap); `reference/http.md` (the body-error attribute, the upload factory's `$baseDir`); `reference/runtime.md`,
   `reference/event-dispatcher.md` and `how-to/events.md`, `reference/auth.md` and `reference/webauthn.md`.
 - Probes and metrics access, second pass: the template apps grant `/waffle-metrics` and the detailed `/readyz` report
@@ -63,12 +63,64 @@ Released in lockstep with the Waffle Commons umbrella tag.
   `redis_prefix`, `waffle.paths.root` and `waffle.paths.compiled_container`, the database `statement_timeout_ms`,
   `keepalives_*` and `tcp_user_timeout_ms`, and the key-material rule on every secret.
 - The quick-start kernel sketch builds `TrustedHostMiddleware` with `allowEmpty` true only in `dev` and `test`.
+- The 0.1.0-beta8 contracts wave, each page checked against the source. `reference/contracts.md` (stamped
+  `0.1.0-beta8`) documents the container contract (`get(): object`, `set(object|string)`, `LockableContainerInterface`,
+  the `@internal` `CompilableContainerInterface` and `CompiledContainerInterface`, the exception hierarchy),
+  `StampedeProtectionInterface::compute()` as an optional capability that takes no lock, the `RetryPolicy` and
+  `CircuitBreakerPolicy` ceilings, the CSRF `$binding` (`auth:<subject>` or `anon:<session id>`), the `?object` voter
+  subject and resolver result, `object getInvalidValue()`, the controller-result and argument unions, the `@internal`
+  console symbols, and the removals (`EventDispatcher\ListenerProviderInterface`, the `System` namespace,
+  `ConnectionInterface::kind()` / `id()`, `ExitCode::isSuccess()` / `isFailure()`).
+- Container and AOT: `reference/container.md` documents `get(): object`, `set(object|string)`, `lock()` and
+  `classDefinitions()`, with an upgrade note on the compliance scan a `dev` boot now runs (`ComplianceException` and
+  its fixes). `reference/aot.md`, `how-to/enable-aot.md` and the AOT explanation: the compiled container declares
+  `get(string $id): object`, `container:compile` reads `CompilableContainerInterface::classDefinitions()` and refuses
+  any other container, and both artefacts are regenerated after every framework upgrade (a beta7 artefact is a fatal
+  error to load, not a fallback).
+- Outbound resilience: `reference/http-client.md`, the resilience how-to and `reference/configuration-keys.md` give the
+  retry budget ceiling as `RetryPolicy::MAX_BUDGET_MS` (120 000 ms), the range of every
+  `waffle.http_client.resilience.*` and `breaker.*` key and the order base delay ≤ cap ≤ budget; a value out of range
+  fails the boot.
+- Cache and telemetry: `reference/cache.md` gives `compute()`'s exact signature (neither adapter locks);
+  `reference/telemetry.md`, the telemetry how-to, the observability explanation and the first-async tutorial name
+  `PoolStatsInterface::idleConnections()`, state that no shipped pool implements it (the pool gauges read zero), drop
+  the `Histogram` metric type, which does not exist, and describe `observe()` as a summary.
+- Routing, runtime and console: `reference/routing.md`, `how-to/routing.md` and `reference/pipeline.md` document the
+  `ATTR_ARGUMENTS`, `ATTR_PATH` and `ATTR_NAME` request attributes, the composed route name, the class-level `#[Route]`
+  and `MatchedRoute`'s string maps; `reference/runtime.md` the worker loop's failure rules and its optional logger;
+  `reference/console.md` the `help` built-in, exit 64 for an unknown command, `withArgumentNames()` and the
+  `container:compile` changes; `reference/async.md` and its how-to the single drain budget and its round limit;
+  `reference/config.md` the concrete `YamlParser`; `reference/core.md` the `BaseController` row.
+- Data and queue: `reference/data.md` documents `save()` as an upsert (the conflict target per backend) and the `null`
+  operand (`IS NULL` / `IS NOT NULL`, with `eq()` / `neq()` only); the connection-pool pages: the pool extends
+  `ResettableInterface` and a lease no longer exposes `kind()` or `id()`; `how-to/database-migrations.md`: one
+  migration Job per deploy, no init container. `reference/queue.md`, `reference/testing.md` and the two queue how-tos:
+  `DEFAULT_QUEUE` is `final`, `acknowledge()` and `release()` return `bool` (`false` when another worker settled the
+  delivery first), `UnknownDeliveryException` means a missing receipt, and `InvalidQueueNameException` is listed.
+- Auth and security: `reference/auth.md` drops `OAUTH_TRANSACTION_COOKIE` (the OAuth transaction codec returns a cookie
+  value the application names) and lists the `*_KEY_INFO` labels, `WEBAUTHN_CEREMONY_HEADER`,
+  `AuthenticationChallengeExceptionInterface` and `TokenSetInterface::isExpired(int $now)`. The WebAuthn pages place
+  the challenge store, the registration store and the sign-count compare-and-set in `Contracts\Auth\WebAuthn` and
+  name the skipped Level 3 backup-eligibility check. `reference/security.md`, the voter pages and the secured-CRUD
+  tutorial: `decide()` takes `?object $subject` and `resolve()` returns `?object`. The CSRF explanation binds tokens to
+  `auth:<subject>` or `anon:<session id>`. `reference/utils.md` and `how-to/validate-input.md`: `AssertValidator`
+  reports the first violation.
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config
   `Trait\ParserTrait`, async `InvalidBudgetException::budget()`, routing `RequestTrait`, `Router::$directory` /
   `$files` and `RouteDiscoverer::discover()`'s container parameter, http-client `Client::CONNECT_TIMEOUT_MS` /
   `TIMEOUT_MS`, runtime `ProcessAuditRunner::openProcess()`.
+- The contracts wave's deprecations, all removed in `1.0.0-RC1`: `#[Route]`'s `arguments:`, `#[Argument]` and
+  `RouterInterface::boot()`; `BaseControllerInterface`; `RetryingClient::MAX_BUDGET_MS`; `Cache\Constant::DEFAULT_TTL`;
+  `Contracts\Http\ServerRequestFactoryInterface`; the CSRF manager's `refresh()`, `revoke()` and `hasValid()`;
+  `ArgvInput::bindArgumentNames()`; auth's own `WebAuthnChallengeStoreInterface`; the unused `Constant` members
+  (listed in `reference/contracts.md`); and the reactive broadcast surface, which is not part of 1.0.
+
+### Removed
+- The reactive broadcast pages: `reference/broadcast.md`, `how-to/broadcast-state-changes.md` and
+  `explanation/reactive-broadcast.md`. The index, the README, `reference/async.md` and the architecture explanation
+  now describe the surface as deprecated, and no page links to the removed ones.
 
 ## [0.1.0-beta7] — 2026-11
 
