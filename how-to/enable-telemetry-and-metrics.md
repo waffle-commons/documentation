@@ -114,6 +114,16 @@ use Waffle\Commons\Telemetry\Middleware\TracingMiddleware;
 $stack->add(middleware: new TracingMiddleware($tracer, $metricsRegistry, $tracePropagator));
 ```
 
+It records the status it sees. An exception that passes through it is recorded as `500` and marks the span as an error, even when an `ErrorHandlerMiddleware` further out renders it as a 404 or a 422: the error renderer decides the status, outside this middleware. Add your error handler again right after it, so the application's exceptions become responses inside the span:
+
+```php
+$stack->add(middleware: new TracingMiddleware($tracer, $metricsRegistry, $tracePropagator));
+// The ErrorHandlerMiddleware prepended at the top of the stack, a second time: the client's status is counted.
+$stack->add(middleware: $errorHandler);
+```
+
+Keep the one at the top of the stack: it still catches a failure in the middlewares outside the span. The span then carries the rendered status rather than the exception; the error handler's log entry keeps the exception and its trace.
+
 ## 4. Scrape the endpoint
 
 ```bash
