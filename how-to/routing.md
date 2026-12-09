@@ -43,37 +43,31 @@ public function show(string $id): ResponseInterface
 }
 ```
 
-### Strict Typing & Validation
+### Strict Typing
 
-To enforce strict typing and validation, you can use the `Argument` attribute within the `Route` definition. This ensures the router validates the parameter before invoking your controller.
+The router reads each parameter's name and declared type from your controller method's signature, so type the parameter and you are done. There is nothing to repeat in the attribute: `#[Route]`'s `arguments:` parameter is deprecated since 0.1.0-beta8, removed in 1.0.0-RC1, and discovery never reads it (as `Waffle\Commons\Routing\Attribute\Argument` is deprecated since 0.1.0-beta8, removed in 1.0.0-RC1). Drop both.
 
 ```php
-use Waffle\Commons\Routing\Attribute\Argument;
-
-#[Route(
-    path: '/blog/{id}', 
-    name: 'blog_show',
-    arguments: [
-        new Argument(classType: 'int', paramName: 'id', required: true)
-    ]
-)]
+#[Route(path: '/blog/{id}', name: 'blog_show')]
 public function show(int $id): ResponseInterface
 {
-    // $id is guaranteed to be an integer
+    // $id is typed by the method signature
     return $this->jsonResponse(data: ['id' => $id]);
 }
 ```
+
+The matched values are on the request as `$request->getAttribute(Constant::ATTR_PARAMS)` (`array<string, string>`: placeholder name to path segment), and the argument table as `Constant::ATTR_ARGUMENTS` (`array<string, string>`: parameter name to declared type name).
 
 ## Route Prefixes
 
 You can also apply the `#[Route]` attribute to the **Class** itself to define a prefix for all methods within that controller.
 
 ```php
-#[Route(path: '/api/v1', name: 'api_')]
+#[Route(path: '/api/v1', name: 'api')]
 final class ApiController extends BaseController
 {
     // Matches /api/v1/users
-    // Route name: api_users
+    // Route name: api_users (`<class name>_<method name>`)
     #[Route(path: '/users', name: 'users')]
     public function users(): ResponseInterface
     {

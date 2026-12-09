@@ -7,7 +7,7 @@
 > be reachable — see [Secure a controller](secure-a-controller.md).
 
 
-Some work in a handler does not change the response: a confirmation mail, an audit row, a webhook fan-out. Waffle's `waffle-commons/async` component (ASYNC-01, RFC-015) lets you run that work **after the response has been flushed to the client but before the worker accepts its next request**, so the user never waits for it. Each task runs in its own `Fiber` under a `try`/`catch`, within a bounded per-request budget.
+Some work in a handler does not change the response: a confirmation mail, an audit row, a webhook fan-out. Waffle's `waffle-commons/async` component (ASYNC-01, RFC-015) lets you run that work **after the response has been flushed to the client but before the worker accepts its next request**, so the user never waits for it. Each task runs in its own `Fiber` under a `try`/`catch`, within one bounded per-request budget that holds across every drain round.
 
 > **This is finish-request deferral, not a background queue.** Tasks run sequentially on the same single worker thread — a `Fiber` is a cooperative call frame on that thread, not a background thread and not an isolation boundary. Keep deferred tasks *short*. For durable, retryable, or long-running work, use a real queue (the budget below is the tripwire that tells you when you have crossed that line).
 
@@ -72,11 +72,11 @@ public function deferAudit(TaskRunnerInterface $runner): ResponseInterface
 }
 ```
 
-After this handler returns, the response is flushed to the client, then the kernel drains the queue: `LogAuditTask::run()` executes in its own Fiber, after the response, off the latency path.
+After this handler returns, the response is flushed to the client, then the kernel drains the queue: `LogAuditTask::run()` executes after the response, off the latency path, inside a Fiber and under the runner's `try`/`catch`.
 
 ## 3. (Usually already done) Wire the finish-request drain
 
-The template `AppKernelFactory` already wires this; you only do it by hand if you are assembling a kernel yourself. The runner is registered under the contract and a `DeferredTaskFlushListener` is subscribed to `TerminateEvent` (which fires after the response is flushed). Register it **after** any latency-sensitive finish-request work (e.g. the reactive SSE broadcast flush):
+The template `AppKernelFactory` already wires this; you only do it by hand if you are assembling a kernel yourself. The runner is registered under the contract and a `DeferredTaskFlushListener` is subscribed to `TerminateEvent` (which fires after the response is flushed). Register it **after** any latency-sensitive finish-request work:
 
 ```php
 use Waffle\Commons\Async\DeferredTaskRunner;

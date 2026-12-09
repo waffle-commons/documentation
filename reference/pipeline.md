@@ -12,10 +12,12 @@ namespace Waffle\Commons\Pipeline;
 
 final class MiddlewareStack implements MiddlewareStackInterface
 {
+    /** @var list<MiddlewareInterface> */
     public private(set) array $middlewares = [];   // PHP 8.5 asymmetric visibility
 
     public function add(MiddlewareInterface $middleware): static;       // fluent
     public function prepend(MiddlewareInterface $middleware): static;   // fluent
+    /** @return list<MiddlewareInterface> */
     public function getMiddlewares(): array;
     public function createHandler(RequestHandlerInterface $fallbackHandler): RequestHandlerInterface;
 }
@@ -49,12 +51,12 @@ final readonly class CoreRoutingMiddleware implements MiddlewareInterface
 
 Routes the request by calling `RouterInterface::matchRequest()` (which returns the immutable `MatchedRoute` DTO since Beta-1 — see [`reference/routing`](routing.md#matchedroute-dto)), then exposes the result on the request attributes:
 
-- `_classname` — FQCN of the resolved controller class.
-- `_method` — method name to invoke.
-- `_arguments` — `array<string, mixed>` of per-argument metadata from `#[Argument]`.
-- `_path` — original route path pattern.
-- `_name` — route name from `#[Route(name: ...)]`.
-- `_params` — `array<string, mixed>` of `{placeholder}` values extracted from the URI. Named by `Constant::ATTR_PARAMS` (added in 0.1.0-beta7).
+- `_classname` — FQCN of the resolved controller class (`Constant::ATTR_CLASSNAME`).
+- `_method` — method name to invoke (`Constant::ATTR_METHOD`).
+- `_arguments` — `array<string, string>`, parameter name to declared type name, read from the method signature (`Constant::ATTR_ARGUMENTS`, added in 0.1.0-beta8).
+- `_path` — original route path pattern (`Constant::ATTR_PATH`, added in 0.1.0-beta8).
+- `_name` — the composed route name, `<class-level name or 'default'>_<method-level name or 'default'>` (`Constant::ATTR_NAME`, added in 0.1.0-beta8).
+- `_params` — `array<string, string>`, placeholder name to path segment (`Constant::ATTR_PARAMS`, added in 0.1.0-beta7).
 
 When no route matches, raises `Waffle\Commons\Contracts\Routing\Exception\RouteNotFoundException` (the concrete `final` class added in Beta-1, which implements `RouteNotFoundExceptionInterface` and is rendered as RFC 7807 `404` by `JsonErrorRenderer`). Beta-0 raised a generic `RuntimeException` here and produced a `500`; that mapping has been fixed.
 

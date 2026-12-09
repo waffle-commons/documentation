@@ -24,18 +24,18 @@ public function reset(): void;                             // (from ResettableIn
 ```
 
 - `defer()` enqueues a task to run at finish-request time; it throws `DeferralBudgetExceededExceptionInterface` when the per-request budget is exhausted — the signal to move the workload to a real queue.
-- `run()` drains and executes every pending task, each in its own `Fiber`, catching per-task failures so one failing task cannot abort the rest. The model is cooperative (no preemptive timeout): tasks are expected to run to completion.
+- `run()` drains the queue in rounds (at most `DeferredTaskRunner::MAX_ROUNDS`, 8) and runs each task in its own `Fiber` under a `try`/`catch`, so one failing task cannot abort the rest. The per-request budget is one ceiling across every round: a request runs at most `$budget` deferred tasks in all. The model is cooperative (no preemptive timeout): tasks are expected to run to completion.
 
 ### `Waffle\Commons\Contracts\Async\DeferredTaskInterface`
 
 A single unit of deferred work. Implementations MUST be self-contained, bounded, and worker-safe.
 
 ```php
-public function run(): void;     // execute the work; runs inside an isolated Fiber. @throws \Throwable
+public function run(): void;     // execute the work; the runner calls it inside a Fiber and a try/catch. @throws \Throwable
 public function name(): string;  // short, stable label used in logs and telemetry
 ```
 
-A thrown `\Throwable` from `run()` is caught and isolated by the runner. Long-running work belongs in a real queue/broker, not the deferral budget.
+A thrown `\Throwable` from `run()` is caught and logged by the runner (the `try`/`catch` contains it; the Fiber is not an isolation boundary). Long-running work belongs in a real queue/broker, not the deferral budget.
 
 ### Exception contracts
 
@@ -88,7 +88,9 @@ Both implement a contracts interface so callers catch deferral failures without 
 The drain is **not** in `waffle-commons/async` (which stays contracts-only). The kernel package wires it:
 
 - `Waffle\Event\Listener\DeferredTaskFlushListener` (`final readonly`) — `__construct(TaskRunnerInterface $runner, LoggerInterface $logger = new NullLogger())`. Subscribed to `Waffle\Event\TerminateEvent` (which fires after the response is flushed, before request-scoped services reset); its `__invoke()` calls `$runner->run()` and wraps the whole drain in a catch-all (terminate runs after the response is emitted, so a throwable here cannot reach the client — it is logged and swallowed).
-- The template `AppKernelFactory` registers the runner under `TaskRunnerInterface::class` with `DeferredTaskRunner::DEFAULT_BUDGET`, then adds the flush listener on `TerminateEvent` **after** the reactive broadcast flush (latency-sensitive SSE push first, then the potentially longer deferred drain).
+- The template `AppKernelFactory` registers the runner under `TaskRunnerInterface::class` with `DeferredTaskRunner::DEFAULT_BUDGET`, then adds the flush listener on `TerminateEvent`.
+
+The reactive broadcast surface (`#[Broadcast]` and its flush) is deprecated since 0.1.0-beta8, removed in 1.0.0-RC1 and not part of 1.0; server-sent events go through explicit event dispatch.
 
 ## Concurrent HTTP fan-out (ASYNC-02 — `waffle-commons/http-client`)
 
@@ -160,7 +162,7 @@ public function placeOrder(TaskRunnerInterface $runner): ResponseInterface
 {
     $runner->defer(new SendReceiptTask($this->logger, $orderId)); // queued, not run yet
     return $this->jsonResponse(['pending' => $runner->pending()]);
-    // ── response flushed ── then run() executes SendReceiptTask in an isolated Fiber.
+    // ── response flushed ── then run() executes SendReceiptTask inside a Fiber, under the runner's try/catch.
 }
 ```
 

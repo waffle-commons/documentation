@@ -87,6 +87,12 @@ Scaffolding generators under `Waffle\Commons\Console\Maker\Command\…`. Every m
 | `make:event-pair` | A coordinated PSR-14 event (`…Event extends AbstractStoppableEvent`) + `#[AsEventListener]` listener pair. |
 | `make:migration` | *Added in `0.1.0-beta7` (OPS-03).* `make:migration <Name> [--target=<migrations directory>]` writes `Version<YYYYMMDD><NN>_<Name>.sql` and its `.down.sql`, both comments only (the runner refuses a script without a statement, so an unedited file is never logged). The date comes from the injected PSR-20 clock; `NN` is the day's next free number, `01` to `99`. Unlike the other makers it writes into the migrations directory, not `src/`: `public function __construct(private ClockInterface $clock, private string $migrationsPath = 'migrations')`, a relative path resolving against the working directory as the runner resolves it. SQL is not PHP, so it is written through `writeTextFile()` — the same atomic write, without the `php -l` check. |
 
+`AbstractMakerCommand::bindArgumentNames(InputInterface $input, array $names): InputInterface` returns the bound copy (it calls `withArgumentNames()`) and binds any input, not only an `ArgvInput`. A maker reads its arguments from the input it returns: a custom maker that ignored the result now reads `null` for each argument (or the default it passes to `getArgument()`).
+
+## `container:compile`
+
+`container:compile` reads the class definitions through `Waffle\Commons\Contracts\Container\CompilableContainerInterface::classDefinitions()` and refuses a container that does not implement it, with `Waffle\Commons\Console\Exception\CompilerException`. The class it generates declares `get(string $id): object`, as the 0.1.0-beta8 `ContainerInterface` does. An artefact compiled before 0.1.0-beta8 declares `get(): mixed`, which PHP refuses when it loads the class: regenerate both artefacts (`container:compile` and `route:compile`) after each framework upgrade.
+
 ## `igor:audit`
 
 `MemoryAuditCommand` streams the monorepo-wide Igor audit (`igor.sh`). It is **thin by design**: it depends only on `Waffle\Commons\Contracts\Runtime\AuditRunnerInterface` (plus Input/Output), so `console` gains no dependency edge — the `proc_open` engine (`ProcessAuditRunner`) and its hooked-DTO config (`IgorAuditConfig`) live in `waffle-commons/runtime`, injected by the application's `bin/waffle`. This mirrors how `db:migrate` consumes `MigrationRunnerInterface`.
@@ -112,9 +118,13 @@ The concrete adapter, its typed constants, and the PHP 8.5 hooked `IgorAuditConf
 
 | Class | Role |
 | :--- | :--- |
-| `Waffle\Commons\Console\Input\ArgvInput` | `InputInterface` implementation parsing `argv` (positional + named options). |
+| `Waffle\Commons\Console\Input\ArgvInput` | `InputInterface` implementation parsing `argv` (positional + named options). `getOptions()` is typed `array<string, string\|true>`: a bare flag is `true`, never `false`. |
 | `Waffle\Commons\Console\Output\StreamOutput` | Default `OutputInterface` writing to `STDOUT` / `STDERR`. |
 | `Waffle\Commons\Console\Output\NullOutput` | Silent `OutputInterface` for tests and quiet runs. |
+
+### `withArgumentNames()`
+
+`InputInterface::withArgumentNames(array $names): static` (`list<non-empty-string> $names`, added in 0.1.0-beta8) returns a copy whose positional values are bound, in order, to `$names`; the input itself never changes. A new call replaces any earlier binding, and positional values beyond `$names` stay unbound, reachable through `getRawArguments()` only. A class that implements `InputInterface` itself must add the method; `ArgvInput` does. `ArgvInput::bindArgumentNames()`, which mutates the input in place, is deprecated since 0.1.0-beta8, removed in 1.0.0-RC1: use `withArgumentNames()`.
 
 ## Verbosity flags
 
@@ -138,7 +148,7 @@ From `Waffle\Commons\Contracts\Console\Enum\ExitCode` (`enum ExitCode: int`, mir
 - `NO_PERM = 77`
 - `CONFIG = 78`
 
-The enum also exposes `isSuccess(): bool` / `isFailure(): bool`. `run()` returns `USAGE` when invoked with no command name (and prints the help listing), `SUCCESS` on a successful command, `USAGE` when a command throws a `Waffle\Commons\Contracts\Console\Exception\InvalidArgumentExceptionInterface` (a bad argument or option, such as the console's own `InvalidArgumentException`), and `FAILURE` on any other thrown `Throwable`, an unknown command name (`CommandNotFoundException`) included. In every thrown case the message is written to stderr as `[error] <message>`. Individual commands may return the more specific codes — e.g. `igor:audit` returns `NO_INPUT` when `igor.sh` is missing.
+`SUCCESS` (0) is the one success status; the enum has no `isSuccess()` / `isFailure()` (removed in 0.1.0-beta8). `run()` returns `USAGE` when invoked with no command name (and prints the help listing), `SUCCESS` on a successful command, `USAGE` for an unknown command name at dispatch (`help <command>` included; the message is written to stderr as `[error] <message>`), `USAGE` when a command throws a `Waffle\Commons\Contracts\Console\Exception\InvalidArgumentExceptionInterface` (a bad argument or option, such as the console's own `InvalidArgumentException`), and `FAILURE` on any other thrown `Throwable`; a `CommandNotFoundExceptionInterface` thrown from a command's own `execute()` stays that command's failure (`FAILURE`). In every thrown case the message is written to stderr as `[error] <message>`. Individual commands may return the more specific codes — e.g. `igor:audit` returns `NO_INPUT` when `igor.sh` is missing.
 
 ## Exceptions
 
@@ -162,3 +172,7 @@ exit($app->run());
 ```
 
 The built-in `list` command name (no registration required) prints the same usage banner that `run()` shows when no command is provided.
+
+### The `help` built-in
+
+`help` needs no registration either. `help` alone lists the commands, as `list` does, and exits `0`. `help <command>` prints the command's synopsis, then its help when it has any, and exits `0`; an unknown `<command>` exits `64` (`USAGE`).

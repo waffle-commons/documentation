@@ -13,12 +13,14 @@ use Waffle\Commons\Contracts\Core\KernelInterface;
 use Waffle\Commons\Contracts\Http\GlobalsFactoryInterface;
 use Waffle\Commons\Contracts\Http\ResponseEmitterInterface;
 use Waffle\Commons\Contracts\Runtime\RuntimeInterface;
+use Psr\Log\LoggerInterface;
 
 final class WaffleRuntime implements RuntimeInterface
 {
     public function __construct(
         GlobalsFactoryInterface $globalsFactory,   // required — wired by the app bootstrap
         ResponseEmitterInterface $emitter,         // required — wired by the app bootstrap
+        ?LoggerInterface $logger = null,           // optional PSR-3 logger: reports a failed emit or terminate()
     );
 
     public function loop(KernelInterface $kernel, int $maxRequests = 500): void;
@@ -32,15 +34,25 @@ The runtime contains **no concrete framework dependencies at all** — it depend
 ## `loop()` semantics
 
 1. **Boot once** — `$kernel->boot()->configure()` runs exactly once when the FrankenPHP worker starts.
-2. **Iterate** — in worker mode, up to `$maxRequests` times, calls `frankenphp_handle_request($handler)` where `$handler`:
+2. **Iterate** — in worker mode, up to `$maxRequests` times (the loop serves one request before it reads the cap, so a cap below 1 still serves one), calls `frankenphp_handle_request($handler)` where `$handler`:
    - rebuilds a PSR-7 `ServerRequestInterface` from the (FrankenPHP-repopulated) superglobals via the injected `GlobalsFactoryInterface::createFromGlobals()`,
    - calls `$kernel->handle($request)`,
    - emits the response via the injected `ResponseEmitterInterface::emit()`,
    - runs `terminate()` when the kernel implements `TerminableInterface`.
 
+   A request the factory refuses is answered with a last-resort `400`, and a kernel that throws with a last-resort `500`; neither propagates.
+
    Outside worker mode (another SAPI, or FrankenPHP classic mode) it invokes `$handler` once and returns — see [Worker-mode detection](#worker-mode-detection).
 3. **GC** — every 50 requests, `gc_collect_cycles()` is called to keep long-running worker memory bounded.
 4. **Reset after every request** — the handler's `finally` calls `$kernel->reset()` and closes the request and response bodies, even when the request throws. Nothing request-scoped is deferred to worker shutdown (ΔM = 0).
+
+### Failure rules
+
+- **Boot.** A boot failure propagates and no request is served.
+- **Emit and `terminate()`.** Each has its own guard. A throw from `emit()` or from `terminate()` is caught and reported through the optional PSR-3 logger (the constructor's third argument, `null` by default), and the worker keeps serving. `terminate()` therefore still runs after a failed emit.
+- **`reset()`.** A failed `reset()` is not caught: it propagates and ends the worker, because state that could not be released must not reach the next request.
+
+The contract is `RuntimeInterface::loop()` in `contracts`.
 
 ## Standard `public/index.php`
 

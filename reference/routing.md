@@ -18,15 +18,21 @@ final readonly class Route
 {
     /**
      * @param string $path The route path or pattern.
-     * @param array<string> $methods Allowed HTTP methods (e.g. ['GET', 'POST']). If empty, accepts all.
-     * @param string|null $name The unique name of the route.
-     * @param array<mixed>|null $arguments Metadata about arguments.
-     * @param int $priority Match priority of the route (higher evaluated first).
+     * @param list<string>      $methods   Allowed HTTP methods (e.g. ['GET', 'POST']). Discovery upper-cases them
+     *                                     and drops duplicates; an empty list accepts every method.
+     * @param string|null       $name      This attribute's part of the composed route name; null gives `default`.
+     * @param list<object>|null $arguments Read by nothing (see the property).
+     * @param int               $priority  Match priority, higher evaluated first; on the class, the default of its
+     *                                     routes.
      */
     public function __construct(
         public string $path,
         public array $methods = ['GET'],
         public ?string $name = null,
+        /**
+         * @deprecated since 0.1.0-beta8: discovery never reads it, as it takes each argument's name and type from
+         *             the method signature; use the signature and drop `arguments:`; removed in 1.0.0-RC1.
+         */
         public ?array $arguments = null,
         public int $priority = 0,
     ) {}
@@ -37,15 +43,22 @@ final readonly class Route
 | :--- | :--- | :--- | :--- |
 | `path` | `string` | (required) | URL pattern. Use `{name}` for placeholders, `{name:regex}` for a constrained placeholder, and `{name:.*}` for a multi-segment catch-all — captured values land in `$request->getAttribute('_params')`. |
 | `methods` | `array<string>` | `['GET']` | Allowed HTTP methods (e.g. `['GET', 'POST']`). If empty (`[]`), the route accepts any HTTP method. Matching is case-insensitive, and methods are upper-cased + de-duplicated at discovery. A `GET` route also answers `HEAD` (RFC 7231 §4.3.2), and `OPTIONS` is auto-served — see [HTTP Method Filtering](#http-method-filtering--route-overloading). |
-| `name` | `?string` | `null` | Unique route name. Used for debugging and the `route:list` console command. |
-| `arguments` | `?array<mixed>` | `null` | Container-resolved argument injection (see below). |
+| `name` | `?string` | `null` | This attribute's part of the composed route name (see below); `null` gives `default`. Used for debugging and the `route:list` console command. |
+| `arguments` | `?array` (`list<object>\|null`) | `null` | Deprecated since 0.1.0-beta8, removed in 1.0.0-RC1: discovery never reads it. Each argument's name and type come from the method signature. |
 | `priority` | `int` | `0` | Match order. Routes are sorted by **descending** priority at boot; higher matches first, negative values (e.g. `-1000`) run last as catch-all fallbacks. |
 
-Targets both `TARGET_CLASS` and `TARGET_METHOD`. Class-level `#[Route]` defines a path prefix for every method-level `#[Route]` on that class.
+Targets both `TARGET_CLASS` and `TARGET_METHOD`. Discovery reads only a class that carries `#[Route]`, and makes one route of each of its methods that carries one:
 
-## `#[Argument]` attribute — exact signature
+- The class-level `#[Route]` gives the path prefix, the name prefix and the default priority for every method-level route of that class. Its `methods` are ignored.
+- The method-level `#[Route]` gives the rest of the path (joined to the prefix with a single `/`), the HTTP methods, the name suffix, and a priority that replaces the class default unless it is `0`.
 
-From `src/Attribute/Argument.php`:
+### Composed route name
+
+The route name is `<class-level name or 'default'>_<method-level name or 'default'>`. `#[Route('/users', name: 'user')]` on the class and `#[Route('/{id}', name: 'show')]` on a method give the route `/users/{id}` named `user_show`. `MatchedRoute::$name` carries the composed name, and `_name` on the request (`Constant::ATTR_NAME`) too.
+
+## `#[Argument]` attribute
+
+Deprecated since 0.1.0-beta8, removed in 1.0.0-RC1. `#[Route]` no longer takes `arguments:`, its only use: a route's values come from its path and the action's parameters. From `src/Attribute/Argument.php`:
 
 ```php
 namespace Waffle\Commons\Routing\Attribute;
@@ -63,63 +76,57 @@ final class Argument
 }
 ```
 
-Tells the router that the controller's `$paramName` argument should be resolved from the container by FQCN `$classType`. Use this when you want a controller method to receive a service that isn't naturally derivable from the route path:
-
-```php
-use Waffle\Commons\Contracts\Routing\Attribute\Route;
-use Waffle\Commons\Routing\Attribute\Argument;
-
-#[Route(
-    path: '/users',
-    name: 'users.create',
-    arguments: [
-        new Argument(classType: UserRepository::class, paramName: 'repo'),
-    ],
-)]
-public function create(ServerRequestInterface $request, UserRepository $repo): ResponseInterface
-{
-    // $repo is fetched from the container at dispatch time
-}
-```
-
 ## `RouterInterface`
 
 From `Waffle\Commons\Contracts\Routing\RouterInterface`:
 
 ```php
+/** @deprecated since 0.1.0-beta8, removed in 1.0.0-RC1: use the concrete router's own boot(). */
 public function boot(ContainerInterface $container): static;
 
 public function matchRequest(ServerRequestInterface $request): ?MatchedRoute;
 
-/** @return list<MatchedRoute> */
+/** @return list<MatchedRoute> Every route, in match order: priority descending, declaration order within a priority. Empty until the router is booted. */
 public function getRoutes(): array;
 ```
+
+`matchRequest()` throws `MethodNotAllowedExceptionInterface` when routes match the path but none accepts the request method. `boot()` is deprecated since 0.1.0-beta8, removed in 1.0.0-RC1: nothing boots a router through the contract and no implementation reads the container; boot the concrete router through its own `boot()`.
 
 `matchRequest()` returns `null` when no route matches — `CoreRoutingMiddleware` converts that to the concrete `Waffle\Commons\Contracts\Routing\Exception\RouteNotFoundException` (rendered as RFC 7807 `404` by the error handler).
 
 ### `MatchedRoute` DTO
 
-The router exposes its result as the immutable `Waffle\Commons\Contracts\Routing\MatchedRoute` DTO (Beta-1 leftover-purge §1): every consumer reads typed properties instead of decomposing a nested associative array.
+`MatchedRoute` plays two roles: `getRoutes()` lists the table's entries (their `$params` are empty), and `matchRequest()` returns the entry that matched, copied by `withParams()` with the request's path values. The stable surface is described in `contracts/BC-POLICY.md`.
 
 ```php
 final readonly class MatchedRoute
 {
+    /**
+     * @param class-string          $className
+     * @param non-empty-string      $method
+     * @param array<string, string> $arguments
+     * @param non-falsy-string      $path
+     * @param non-falsy-string      $name
+     * @param array<string, string> $params
+     * @param list<string>          $methods
+     */
     public function __construct(
-        public string $className,   // class-string of the controller
+        public string $className,   // FQCN of the controller bound to this route
         public string $method,      // method name on the controller
-        public array  $arguments,   // per-argument metadata from #[Argument]
-        public string $path,        // original route path (e.g. "/users/{id}")
-        public string $name,        // route name from #[Route(name: ...)]
-        public array  $params = [], // path parameters extracted for this request
-        public int    $priority = 0, // higher matches first; -1000 = catch-all
-        public array  $methods = [], // HTTP methods allowed for this route
+        public array  $arguments,   // parameter name => declared type name, read from the method signature ('id' => 'int')
+        public string $path,        // route path pattern, class prefix included (e.g. "/users/{id}")
+        public string $name,        // composed route name: <class name or 'default'>_<method name or 'default'>
+        public array  $params = [], // placeholder name => path segment; empty in a route-table entry
+        public int    $priority = 0, // higher matches first; negative = catch-all
+        public array  $methods = [], // upper-case, no duplicates; empty accepts every method
     ) {}
 
+    /** @param array<string, string> $params */
     public function withParams(array $params): self;
 }
 ```
 
-Read it via property access: `$match->className`, `$match->params['id']`, etc. The previous nested-array return shape has been removed — type-system enforcement now catches every typo at compile time instead of runtime.
+`$arguments` lists only parameters with a single named type. Read it via property access: `$match->className`, `$match->params['id']`, etc. The previous nested-array return shape has been removed — type-system enforcement now catches every typo at compile time instead of runtime.
 
 ## Path placeholders & PCRE compilation
 
@@ -217,9 +224,11 @@ waffle:
 
 When `CoreRoutingMiddleware` runs successfully, the following attributes are present on the request when the controller is invoked:
 
-- `_classname` — the FQCN of the resolved controller class.
-- `_method` — the controller method name to invoke.
-- `_arguments` — `array<string, mixed>` of per-argument metadata from `#[Argument]`.
-- `_path` — the original route path pattern (e.g. `/users/{id}`).
-- `_name` — the route name from `#[Route(name: ...)]`.
-- `_params` — `array<string, mixed>` of `{placeholder}` values extracted from the path. Named by `Constant::ATTR_PARAMS` (added in 0.1.0-beta7).
+- `_classname` — the FQCN of the resolved controller class (`Constant::ATTR_CLASSNAME`).
+- `_method` — the controller method name to invoke (`Constant::ATTR_METHOD`).
+- `_arguments` — `array<string, string>`, parameter name to declared type name, read from the method signature (`Constant::ATTR_ARGUMENTS`, added in 0.1.0-beta8).
+- `_path` — the original route path pattern, e.g. `/users/{id}` (`Constant::ATTR_PATH`, added in 0.1.0-beta8).
+- `_name` — the composed route name (`Constant::ATTR_NAME`, added in 0.1.0-beta8).
+- `_params` — `array<string, string>`, placeholder name to path segment (`Constant::ATTR_PARAMS`, added in 0.1.0-beta7).
+
+Read them with `$request->getAttribute(Constant::ATTR_PARAMS)`, never a literal.
