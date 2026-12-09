@@ -98,7 +98,7 @@ private const CORE_SERVICES = [
 
 ## Upgrade note — the compliance scan at boot (since 0.1.0-beta8)
 
-Since 0.1.0-beta8 every kernel boot locks the container: `SecureContainer::lock()` forwards to its lockable inner container. With the strict compliance scan on (development), that lock checks every service **instance** the container holds at that point (each one the boot has resolved, whether `set()` received it built or a factory built it), and refuses a property that is not `readonly`, `static` or virtual, unless the property or its class carries `#[WorkerSafe]` (`IgorPhp\IgorBundle\Attribute\WorkerSafe`), or the service implements `ResettableInterface`. Production boots do not scan.
+Since 0.1.0-beta8 every kernel boot locks the container: `SecureContainer::lock()` forwards to its lockable inner container. With the strict compliance scan on (development), that lock checks every service **instance** the container holds at that point (every object `set()` received built, and every service a factory has already built), and refuses a property that is not `readonly`, `static` or virtual, unless the property or its class carries `#[WorkerSafe]` (`IgorPhp\IgorBundle\Attribute\WorkerSafe`), or the service implements `ResettableInterface`. Production boots do not scan.
 
 A beta7 boot never ran the scan, so an application that upgrades can meet a `Waffle\Commons\Container\Exception\ComplianceException` naming `Class::$property`. The fixes:
 
