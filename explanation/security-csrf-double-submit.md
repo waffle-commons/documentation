@@ -21,21 +21,21 @@ A token is now a self-validating opaque value. The wire format, before base64url
 where
 
 ```
-hmac = HMAC-SHA256(nonce || expiresAt || len(id) || id || sessionId, secret)
+hmac = HMAC-SHA256(nonce || expiresAt || len(id) || id || binding, secret)
 ```
 
-`len(id)` is the byte length of the id as a 4-byte big-endian `uint32`. Two variable-length fields sit side by side in the MAC input, and the length prefix fixes where the first one ends: each `(id, sessionId)` pair feeds the MAC a distinct byte string, so a token is bound to exactly one pair. This is the usual rule for MACing several fields: encode them so the concatenation can be split back one way only.
+`len(id)` is the byte length of the id as a 4-byte big-endian `uint32`. Two variable-length fields sit side by side in the MAC input, and the length prefix fixes where the first one ends: each `(id, binding)` pair feeds the MAC a distinct byte string, so a token is bound to exactly one pair. This is the usual rule for MACing several fields: encode them so the concatenation can be split back one way only.
 
 Two pieces of context are folded into the HMAC payload:
 
 - the logical `id` (e.g. `form:login`) — prevents **cross-form** replay; a token issued for `form:login` cannot validate against `form:account-deletion`;
-- the `sessionId` — the value of the per-browser `WAFFLE_SID` cookie published as the `_anon_sid` request attribute by `AnonymousSessionMiddleware` — prevents **cross-browser** replay; a token minted under one browser cannot validate from another.
+- the `binding` — `auth:<subject>` for an authenticated request, otherwise `anon:<session id>`, where the session id is the value of the per-browser `WAFFLE_SID` cookie published as the `_anon_sid` request attribute by `AnonymousSessionMiddleware` (`CsrfBindingResolver::resolve()`) — prevents **cross-browser** replay; a token minted under one browser cannot validate from another, and an anonymous token stops validating once the session authenticates.
 
 Validation, in `Waffle\Commons\Security\Csrf\CsrfTokenManager::validate()`:
 
 1. base64url-decode and length-check (`56 bytes` exactly);
 2. reject if the embedded `expiresAt` is in the past (zero means non-expiring);
-3. recompute the HMAC over `(nonce || expiresAt || len(id) || id || sessionId)` with the server secret;
+3. recompute the HMAC over `(nonce || expiresAt || len(id) || id || binding)` with the server secret;
 4. compare with the candidate HMAC via `hash_equals()` — constant time.
 
 No database, no Redis, no PSR-16 lookup.
@@ -61,7 +61,7 @@ With no inventory, neither operation can offer meaningful semantics:
 - `revoke($id)` is a no-op. Individual tokens cannot be invalidated without rotating the signing secret (which would invalidate every active token).
 - `hasValid($id)` returns `false`. Callers that previously used it to avoid double-issuance must just call `issue()`.
 
-These methods stay on `CsrfTokenManagerInterface` for API symmetry with future cache-backed managers, but the stateless variant treats them as documentation.
+Both methods, and `refresh()` (which is `issue()` with the default TTL), are deprecated since 0.1.0-beta8, removed in 1.0.0-RC1: call `issue()`, and rotate the signing secret to invalidate every token.
 
 ## Operational requirements
 

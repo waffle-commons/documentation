@@ -99,7 +99,7 @@ final class RegistrationInput
 
 Every method is `public static`, pure and deterministic. The class is `final readonly` with a private constructor: call the methods statically, never instantiate it.
 
-It is **complementary** to the collecting `Contracts\Validation\ValidatorInterface` (which gathers *every* violation). `Assert` is the *fail-fast* cleanser that throws on the first bad value — exactly what a property hook wants.
+It is **complementary** to the collecting `Contracts\Validation\ValidatorInterface` (which reports a failing constraint in a `ValidationResultInterface` instead of throwing; `AssertValidator` stops at the first violation, and its `$groups` argument is reserved). `Assert` is the *fail-fast* cleanser that throws on the first bad value — exactly what a property hook wants.
 
 ### Composition (Strategy A — vertical traits)
 

@@ -314,7 +314,7 @@ use Waffle\Commons\Contracts\Security\VoterInterface;
 final class NoteAuthorVoter implements VoterInterface
 {
     #[\Override]
-    public function decide(SecurityContextInterface $ctx, mixed $subject = null): bool
+    public function decide(SecurityContextInterface $ctx, ?object $subject = null): bool
     {
         // Anonymous callers have no identity, so `?->` makes this deny-by-default.
         return in_array('ROLE_DEMO', $ctx->getIdentity()?->roles ?? [], strict: true);

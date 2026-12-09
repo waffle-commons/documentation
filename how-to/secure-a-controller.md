@@ -30,7 +30,7 @@ There is **no per-route `#[Rule]` attribute**. The level ladder above is an appl
 For decisions that depend on per-request state (identity, roles, ownership), declare a `#[Voter]`. Its `decide()` method runs at dispatch time and receives two arguments:
 
 - **`SecurityContextInterface $ctx`** — the request-scoped security context: the authenticated identity (`getIdentity()`, `null` when anonymous) and the client IP. Roles live on the identity as a `list<string>` (`$ctx->getIdentity()?->roles`).
-- **`mixed $subject`** — the resource under decision. Until a richer resource resolver lands, this is the PSR-7 `ServerRequestInterface`, so a voter can read route attributes, the body, or load the target entity itself.
+- **`?object $subject`** — the resource under decision. Without a subject resolver, this is the PSR-7 `ServerRequestInterface`, so a voter can read route attributes, the body, or load the target entity itself.
 
 ```php
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
@@ -45,7 +45,7 @@ final class AdminController
 
 final class IsAdminVoter implements VoterInterface
 {
-    public function decide(SecurityContextInterface $ctx, mixed $subject = null): bool
+    public function decide(SecurityContextInterface $ctx, ?object $subject = null): bool
     {
         // Roles are a list<string> on the verified identity; anonymous ⇒ deny.
         return in_array('ROLE_ADMIN', $ctx->getIdentity()?->roles ?? [], strict: true);
@@ -68,7 +68,7 @@ final class OwnerVoter implements VoterInterface
 {
     public function __construct(private DocumentRepository $documents) {}
 
-    public function decide(SecurityContextInterface $ctx, mixed $subject = null): bool
+    public function decide(SecurityContextInterface $ctx, ?object $subject = null): bool
     {
         $identity = $ctx->getIdentity();
         if ($identity === null || !$subject instanceof ServerRequestInterface) {
@@ -91,7 +91,7 @@ final class OwnerVoter implements VoterInterface
 > resource itself — exactly as `OwnerVoter` does above. Alternatively, the application
 > may wire a `Waffle\Commons\Contracts\Security\SubjectResolverInterface` into
 > `SecurityMiddleware` (SEC-05): it runs post-routing / pre-dispatch, turns a route
-> parameter into the hydrated domain object, and that object then reaches every voter
+> parameter into the hydrated domain object (`resolve(ServerRequestInterface $request): ?object`), and that object then reaches every voter
 > as `$subject` — with any resolution failure denied fail-closed (`403`), never
 > silently downgraded. Either way, treat the gate as deny-by-default **policy
 > enforcement**: never assume the framework has already fetched or authorized the

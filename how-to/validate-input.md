@@ -17,7 +17,7 @@ Waffle keeps input validation where it belongs: in the value object, expressed w
 - You want the value **normalised** as it is stored (trim, lower-case…), not just checked.
 - The check is a common primitive: e-mail, UUID, length, numeric range, IP/CIDR, port, filesystem path.
 
-To collect *every* violation at once (e.g. a large form), use `Contracts\Validation\ValidatorInterface` instead. The two are complementary.
+To report a failure as a value instead of an exception, use `Contracts\Validation\ValidatorInterface` instead: a failing constraint is returned in a `ValidationResultInterface`, never thrown. Utils' `AssertValidator` runs a `SelfValidatingInterface` object's `assertValid()` and reports the first violation it throws (an object that does not implement the contract is reported as valid); `$groups` is reserved, and every rule the object declares runs. The two are complementary.
 
 ## 1. Write a `#[Dto]` with short-set hooks
 

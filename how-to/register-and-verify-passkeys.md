@@ -31,9 +31,9 @@ The framework owns the crypto; **you** own the state. Implement these interfaces
 shares (database, Redis, …), never worker memory:
 
 ```php
-use Waffle\Commons\Auth\WebAuthn\SignCountCompareAndSetInterface;
-use Waffle\Commons\Auth\WebAuthn\WebAuthnChallengeStoreInterface;
-use Waffle\Commons\Auth\WebAuthn\WebAuthnRegistrationStoreInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\SignCountCompareAndSetInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnRegistrationStoreInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\AssertionOptionsInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\CredentialRepositoryInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\RegisteredCredentialInterface;
@@ -153,7 +153,7 @@ $bridge = new AuthenticationBridge($context, [
 $stack->add(middleware: new AuthenticationMiddleware($bridge));
 ```
 
-`WebAuthnAuthenticator::supports()` matches on the `X-Wfl-Webauthn-Ceremony` header (`WebAuthnAuthenticator::CEREMONY_HEADER`). On a valid assertion it advances the stored signature counter (clone detection, by compare-and-set when the repository offers it) and produces a `UserIdentity` keyed on the credential's user handle — readable downstream exactly like any other authenticated identity (see [How to Authenticate Requests](authentication.md) §3).
+`WebAuthnAuthenticator::supports()` matches on the `X-Wfl-Webauthn-Ceremony` header (`WebAuthnAuthenticator::CEREMONY_HEADER`, which is `Waffle\Commons\Contracts\Auth\Constant::WEBAUTHN_CEREMONY_HEADER`). On a valid assertion it advances the stored signature counter (clone detection, by compare-and-set when the repository offers it) and produces a `UserIdentity` keyed on the credential's user handle — readable downstream exactly like any other authenticated identity (see [How to Authenticate Requests](authentication.md) §3).
 
 ## 5. What fail-closed looks like
 

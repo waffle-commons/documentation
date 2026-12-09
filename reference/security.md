@@ -90,11 +90,13 @@ public function __construct(
 );
 ```
 
+The middleware keeps the logger in `private(set) readonly LoggerInterface $logger`, a `NullLogger` when none is given (readonly since `0.1.0-beta8`).
+
 PSR-15 middleware that:
 
 1. Reads `_classname` and `_method` from the request attributes (set by `CoreRoutingMiddleware`).
-2. When a `Waffle\Commons\Contracts\Security\SubjectResolverInterface` is injected, calls `resolve($request): mixed` to hydrate the domain subject under decision (e.g. the entity a route's `{id}` identifies) — **fail-closed**: a throwing resolver becomes a logged `403` denial, never a silent `null` fallback.
-3. Calls `SecureContainer::analyze($controller, $method, $request, $resolvedSubject)` — the fail-closed, context-aware `#[Voter]` (Layer-2) authorization path. Each voter is resolved from the PSR-11 container and asked `decide(SecurityContextInterface $ctx, mixed $subject = null): bool`; the resolved subject takes precedence over the request as `$subject`, so voters can express true object-level (IDOR) rules; with no voter **and** no `#[PublicAccess]`, the request is denied. (Object-integrity — the `Level1Rule`…`Level10Rule` ladder via `Security::analyze()` — is the separate Layer-1 check that runs at container resolution; see [The Two Authorization Layers](../explanation/security-two-layer-authorization.md).)
+2. When a `Waffle\Commons\Contracts\Security\SubjectResolverInterface` is injected, calls `resolve(ServerRequestInterface $request): ?object` to hydrate the domain subject under decision (e.g. the entity a route's `{id}` identifies) — **fail-closed**: a throwing resolver becomes a logged `403` denial, never a silent `null` fallback.
+3. Calls `SecureContainer::analyze($controller, $method, $request, $resolvedSubject)` — the fail-closed, context-aware `#[Voter]` (Layer-2) authorization path. Each voter is resolved from the PSR-11 container and asked `decide(SecurityContextInterface $ctx, ?object $subject = null): bool`; the resolved subject takes precedence over the request as `$subject`, so voters can express true object-level (IDOR) rules; with no voter **and** no `#[PublicAccess]`, the request is denied. (Object-integrity — the `Level1Rule`…`Level10Rule` ladder via `Security::analyze()` — is the separate Layer-1 check that runs at container resolution; see [The Two Authorization Layers](../explanation/security-two-layer-authorization.md).)
 4. Lets the request pass on success; raises `SecurityExceptionInterface` on failure (rendered as `403` by the error handler).
 5. Logs access denials via the injected PSR-3 logger.
 

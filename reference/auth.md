@@ -18,7 +18,7 @@ Universal Authentication Bridge — RFC-021. Contracts live in
 | `Assertion\AssertionSignerInterface` | `sign(UserAssertionInterface $assertion): string` · `hashClientIp(string $clientIp): string` |
 | `Assertion\AssertionVerifierInterface` | `verify(#[\SensitiveParameter] string $headerValue, string $expectedClientIp): UserAssertionInterface` |
 | `Token\TokenValidatorInterface` | `validate(#[\SensitiveParameter] string $token, ?string $expectedNonce = null): UserIdentityInterface` |
-| `Token\TokenSetInterface` | `$accessToken`, `$tokenType`, `$idToken`, `$refreshToken`, `$expiresIn`, `$scope`, `$issuedAt` · `isExpired(?int $now = null): bool` |
+| `Token\TokenSetInterface` | `$accessToken`, `$tokenType`, `$idToken`, `$refreshToken`, `$expiresIn`, `$scope`, `$issuedAt` · `isExpired(int $now): bool` (`$now` = Unix seconds from the caller's PSR-20 clock) |
 | `Token\KeyResolverInterface` | `resolve(string $algorithm, ?string $keyId = null): string` |
 | `Oauth\ProviderMetadataInterface` | `$issuer`, `$authorizationEndpoint`, `$tokenEndpoint`, `$jwksUri`, `$userinfoEndpoint` |
 | `Oauth\DiscoveryInterface` | `discover(string $issuer): ProviderMetadataInterface` |
@@ -36,14 +36,22 @@ Universal Authentication Bridge — RFC-021. Contracts live in
 | `API_KEY_HEADER` | `X-Api-Key` |
 | `AUTHORIZATION_HEADER` / `BEARER_PREFIX` / `BASIC_PREFIX` | `Authorization` / `Bearer ` / `Basic ` |
 | `CLAIM_SUBJECT` … `CLAIM_IP_HASH` | `usr`, `eml`, `rol`, `ten`, `iat`, `exp`, `iph` |
-| `OAUTH_TRANSACTION_COOKIE` / `OAUTH_TRANSACTION_TTL` | `WAFFLE_OAUTH_TX` / `600` |
+| `OAUTH_TRANSACTION_TTL` | `600` (seconds) |
+| `ASSERTION_KEY_INFO` | `waffle-commons/auth/assertion/v1` — HKDF-SHA256 info label of the assertion key |
+| `JWT_KEY_INFO` | `waffle-commons/auth/jwt-hs256/v1` — HKDF-SHA256 info label of the HS256 JWT key |
+| `OAUTH_TRANSACTION_KEY_INFO` | `waffle-commons/auth/oauth-transaction/v1` — HKDF-SHA256 info label of the OAuth transaction key |
+| `WEBAUTHN_CEREMONY_HEADER` | `X-Wfl-Webauthn-Ceremony` — names the pending WebAuthn login ceremony |
+
+Each `*_KEY_INFO` label derives a per-purpose key from the root secret `SECRET_ENV_KEY` names:
+`hash_hkdf('sha256', $rootSecret, self::MIN_SECRET_BYTES, self::ASSERTION_KEY_INFO)` (no salt, 32 bytes of output).
+The constants are typed (`public const string`, `public const int`).
 
 ### Exception hierarchy (HTTP code as exception code)
 
 `AuthExceptionInterface` (500) → `AuthenticationExceptionInterface` (401) →
 `InvalidTokenExceptionInterface` (401) · `InvalidAssertionExceptionInterface` (403) →
 `SignatureVerificationExceptionInterface` / `ExpiredAssertionExceptionInterface` /
-`ClientIpHijackingExceptionInterface` (403). Plus `MissingAuthSecretExceptionInterface`
+`ClientIpHijackingExceptionInterface` (403). `AuthenticationChallengeExceptionInterface` (extends `AuthExceptionInterface`; `challenge(): string` returns the `WWW-Authenticate` field value, exactly one `Bearer` or `Basic` challenge, never empty and never containing CR or LF; implementations default to 401). Plus `MissingAuthSecretExceptionInterface`
 (500, fail-closed boot) and `OauthExceptionInterface` (502).
 
 ## Implementations (`Waffle\Commons\Auth`)
@@ -72,7 +80,7 @@ Universal Authentication Bridge — RFC-021. Contracts live in
 | `Oauth\Preset\ProviderPreset` | `Google` · `Microsoft` · `GitHub` — `metadata()`, `claimMapping()`, `defaultScopes()`. |
 | `Oauth\Pkce` | `generateVerifier(): string` · `challenge(string $verifier): string` (S256 only). |
 | `Oauth\Transaction\OauthTransaction` | `start(string $returnTo = '/'): self` — high-entropy `state`/`nonce`/verifier. |
-| `Oauth\Transaction\OauthTransactionCodec` | Signed short-TTL cookie codec — `__construct(#[\SensitiveParameter] string $secret, int $ttl = Constant::OAUTH_TRANSACTION_TTL)` (the [key-material rule](#the-key-material-rule), or `MissingAuthSecretException`) · `encode()`, `decode()` (403 on tamper/expiry). |
+| `Oauth\Transaction\OauthTransactionCodec` | Signed short-TTL cookie codec — `__construct(#[\SensitiveParameter] string $secret, int $ttl = Constant::OAUTH_TRANSACTION_TTL)` (the [key-material rule](#the-key-material-rule), or `MissingAuthSecretException`) · `encode()`, `decode()` (403 on tamper/expiry). The codec returns a cookie-safe value (`base64url(JSON).hex(HMAC-SHA256)`); the application chooses the cookie name. |
 | `Client\AuthenticatedClient` | PSR-18 decorator — `__construct(ClientInterface $inner, list<CredentialsProviderInterface> $providers)`. |
 | `Client\AuthenticatedSettlingClient` | The same decorator over a settling client — `__construct(ClientInterface&SettlingClientInterface $inner, list<CredentialsProviderInterface> $providers)`. Every request of a batch gets its credentials, and `sendRequests()`, `settleRequests()` and `promise()` reach the inner client as one batch or promise. Put it under the resilience decorators so credentials are applied again on every attempt. |
 | `Credential\AssertionCredentialsProvider` | `__construct(AssertionSignerInterface $signer, SecurityContextInterface $context, list<string> $allowedHosts, ?string $tenant = null)` — no identity/IP ⇒ no header. |

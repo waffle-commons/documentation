@@ -30,12 +30,12 @@ passes `0`, which leaves the stored `0` in place. A `0` over a non-zero stored v
 
 A read-then-write cannot hold that rule when two assertions for the same credential run concurrently, as a cloned
 authenticator would. A repository that can offer an atomic compare-and-set implements auth's
-`Waffle\Commons\Auth\WebAuthn\SignCountCompareAndSetInterface` as well, and `WebAuthnAuthenticator` uses it
+`Waffle\Commons\Contracts\Auth\WebAuthn\SignCountCompareAndSetInterface` as well, and `WebAuthnAuthenticator` uses it
 instead of `updateSignCount()` ([below](#inbound-authenticator--wafflecommonsauthwebauthnwebauthnauthenticator)).
 
 ## Cryptographic core — `Waffle\Commons\Auth\WebAuthn\WebAuthnLibAdapter`
 
-`final` implementation of `WebAuthnVerifierInterface`, and the sole importer of `web-auth/webauthn-lib`.
+`final readonly` class (readonly since `0.1.0-beta8`) implementing `WebAuthnVerifierInterface`, and the sole importer of `web-auth/webauthn-lib`.
 
 ```php
 public function __construct(
@@ -56,6 +56,7 @@ public function verifyAssertion(AssertionOptionsInterface $options, string $clie
 - **Attestation.** Conveyance is requested as `none`; the support manager registers `NoneAttestationStatementSupport`. The relying party does not collect device-identifying attestation.
 - **User verification.** Accepts only `'preferred'` or `'required'` (the `AuthenticatorSelectionCriteria` constants). The value is **validated at construction** — an unsupported value throws `WebAuthnException` (fail-closed, never a silent widening of UV). The requirement is carried on **both** ceremonies: the registration `authenticatorSelection` and the assertion options, so the library's `CheckUserVerification` step can reject a UV-less response at enrolment *or* login.
 - **Exclude / allow lists.** `createRegistrationOptions()` builds `excludeCredentials` from `$existing` (prevents double-registration on one authenticator); `createAssertionOptions()` builds `allowCredentials` from `$allowed` (an empty list enables a usernameless/discoverable login).
+- **Skipped Level 3 check.** The backup flags (backup eligibility, backup state) are not modelled in 1.0: `RegisteredCredentialInterface` does not carry them and `CredentialRepositoryInterface` does not store them, so verification skips the WebAuthn Level 3 check that a credential's backup eligibility is unchanged. See `contracts/BC-POLICY.md`.
 - **Counter return.** `verifyAssertion()` returns the new signature counter (`int`) the caller persists (see [the sign-count contract](#the-sign-count-contract)); a non-monotonic counter is rejected by the library as a cloned authenticator.
 - **base64url discipline.** Every binary field is carried as base64url (via [`Base64Url`](#wafflecommonsauthcodecbase64url)); a stored field that does not strict-decode raises `WebAuthnException`.
 
@@ -100,7 +101,7 @@ public function startAuthentication(string $userHandle): AssertionOptionsInterfa
   never persisted) instead of an empty list, so the answer does not tell enrolled and unknown handles apart.
   `$decoySecret` follows the [key-material rule](auth.md#the-key-material-rule).
 
-### `Waffle\Commons\Auth\WebAuthn\WebAuthnRegistrationStoreInterface`
+### `Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnRegistrationStoreInterface`
 
 The registration twin of the [challenge store](#challenge-store--wafflecommonsauthwebauthnwebauthnchallengestoreinterface),
 app-provided:
@@ -118,7 +119,7 @@ minutes is a sensible ceiling).
 `final readonly` implementation of `Waffle\Commons\Contracts\Auth\AuthenticatorInterface` — the WebAuthn **login** scheme of the bridge, mirroring `JwtAuthenticator`.
 
 ```php
-public const string CEREMONY_HEADER = 'X-Wfl-Webauthn-Ceremony';
+public const string CEREMONY_HEADER = Constant::WEBAUTHN_CEREMONY_HEADER; // 'X-Wfl-Webauthn-Ceremony'
 
 public function __construct(
     private WebAuthnVerifierInterface $verifier,
@@ -132,7 +133,7 @@ public function authenticate(ServerRequestInterface $request): UserIdentityInter
 ```
 
 **Atomic counter** (*since `0.1.0-beta8`*). A credential repository that also implements
-`Waffle\Commons\Auth\WebAuthn\SignCountCompareAndSetInterface` has its counter advanced atomically:
+`Waffle\Commons\Contracts\Auth\WebAuthn\SignCountCompareAndSetInterface` (since `0.1.0-beta8`) has its counter advanced atomically:
 
 ```php
 interface SignCountCompareAndSetInterface
@@ -155,9 +156,9 @@ its context), once per worker boot, never per request. Production repositories s
 - `authenticate()` reads the ceremony id from the header, takes the issued options from the challenge store, narrows the PSR-7 body's `id` field with `is_string()` (the untyped wire boundary), looks up the stored credential, delegates the crypto to `verifyAssertion()`, advances the stored counter (compare-and-set when offered, else `updateSignCount()`), and returns a `Waffle\Commons\Auth\Identity\UserIdentity` keyed on the credential's `userHandle()`.
 - **Fail-closed:** a missing/unknown ceremony id, a missing/unknown credential, malformed JSON, a missing credential id, or any verification failure throws `InvalidWebAuthnAssertionException` (HTTP 401) — which is an `AuthenticationExceptionInterface`, so the bridge renders it as a fail-closed 401 with no scheme fallback.
 
-## Challenge store — `Waffle\Commons\Auth\WebAuthn\WebAuthnChallengeStoreInterface`
+## Challenge store — `Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface`
 
-The stateful, **app-provided** half of the login surface — single-use, never in worker memory.
+The stateful, **app-provided** half of the login surface — single-use, never in worker memory. A contract since 0.1.0-beta8; `Waffle\Commons\Auth\WebAuthn\WebAuthnChallengeStoreInterface` remains as an empty extension, deprecated since 0.1.0-beta8, removed in 1.0.0-RC1 — type against the contract.
 
 ```php
 public function take(string $ceremonyId): ?AssertionOptionsInterface; // single-use; null when unknown/consumed/expired

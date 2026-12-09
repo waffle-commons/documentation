@@ -114,7 +114,8 @@ $oauth = new OauthClient(
 
 // Login route: mint the stateless transaction (state/nonce/PKCE in a signed cookie).
 $tx = OauthTransaction::start(returnTo: '/dashboard');
-$codec = new OauthTransactionCodec($oauthKey);                   // → WAFFLE_OAUTH_TX cookie
+$codec = new OauthTransactionCodec($oauthKey);                   // signs and re-opens the cookie value
+$cookieValue = $codec->encode($tx);                               // set it as a cookie under a name you choose
 $url = $oauth->createAuthorizationUrl($tx->state, $tx->nonce, Pkce::challenge($tx->codeVerifier));
 
 // Callback route: reopen the cookie, verify state, exchange the code.
