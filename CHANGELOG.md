@@ -105,6 +105,9 @@ Released in lockstep with the Waffle Commons umbrella tag.
   tutorial: `decide()` takes `?object $subject` and `resolve()` returns `?object`. The CSRF explanation binds tokens to
   `auth:<subject>` or `anon:<session id>`. `reference/utils.md` and `how-to/validate-input.md`: `AssertValidator`
   reports the first violation.
+- `README.md` introduces `0.1.0-beta8`, the API freeze: what the freeze promises (`contracts/BC-POLICY.md`), the
+  spike verdicts, what upgrading from beta7 changes, and the skeleton image (FrankenPHP 1.13.6 on PHP 8.5.13). The
+  navigation drops `#[Argument]` and the pool gauges, and points to the measured Beta-7 numbers.
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config

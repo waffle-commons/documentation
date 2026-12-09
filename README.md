@@ -8,14 +8,14 @@
 
 > [!WARNING]
 > **BETA SOFTWARE**
-> This version (`0.1.0-beta7`) is the **production surface** release: it builds what an API in production needs and the framework did not have yet. Four components arrive: `queue` (background jobs on Redis Streams, with a dead-letter store and a `queue:work` worker that drains on SIGTERM), `openapi` (an OpenAPI 3.1 document generated from `#[Route]` attributes and DTOs), `serializer` (compiled, reflection-free DTO normalizers and `Accept` negotiation) and `testing` (an in-process kernel test bridge with test doubles). Around them, a token-bucket rate limiter shared in Redis (NET-01); bounded timeouts, retries and a per-origin circuit breaker for outbound calls (NET-02/03); `/healthz` and `/readyz` probes, with readiness dropped before shutdown (OPS-01/02); reversible migrations with `db:status` and `db:rollback` (OPS-03); and dev profiler headers (DXP-01). The EcoShield Gateway alpha, built on this release, found a request-body framing bug in `http-client`, fixed here. The skeleton image moves to FrankenPHP 1.13.2 on PHP 8.5.12 for the PHP2Shell fixes. Mago stays at zero output with no baseline, and `wfl igor` stays a 0-KO gate. The four new components are not documented here yet (beta8 `[DOC-01]`). Beta-6's audit fixes and measured benchmark, Beta-5's runtime power (AOT, connection pooling, async deferral, telemetry, WebAuthn; the reactive broadcast surface is deprecated since 0.1.0-beta8, removed in 1.0.0-RC1, and not part of 1.0) and the Beta-1→4 security foundations all remain in place. Do not use in critical production environments without an independent security audit.
+> This version (`0.1.0-beta8`) is the **API freeze**, the last beta: between it and `1.0.0`, only bug fixes, security fixes, documentation and the removal of what it deprecates ship. The contracts were reviewed symbol by symbol; `contracts/BC-POLICY.md` states what the promise covers, what is `@internal`, and each change this release makes (§8). The beta5 research spikes have their verdicts: finish-request deferral and WebAuthn passkeys stay in 1.0, reactive broadcasting does not. Every symbol deprecated here, `#[Broadcast]` included, is removed in `1.0.0-RC1`. Upgrading from beta7 changes code: the container returns objects and locks at boot, and a `dev` boot now refuses a shared service that keeps mutable state (the upgrade note in [reference/container.md](reference/container.md)); `save()` is an upsert on every backend; the queue's `acknowledge()` and `release()` return `bool`; the CSRF manager's second parameter is now `$binding` (rename a `sessionId:` named argument); retry and circuit-breaker settings out of range fail the boot; and both AOT artefacts must be regenerated. The [CHANGELOG](CHANGELOG.md) lists each page that changed. The four components beta7 added (`queue`, `openapi`, `serializer`, `testing`) are now documented. The skeleton image runs FrankenPHP 1.13.6 on PHP 8.5.13. Mago stays at zero output with no baseline, and `wfl igor` stays a 0-KO gate. Beta-7's production surface, Beta-6's audit fixes and measured benchmark, Beta-5's runtime power (AOT, connection pooling, async deferral, telemetry, WebAuthn) and the Beta-1→4 security foundations all remain in place. Do not use in critical production environments without an independent security audit.
 
-## 🎯 The Beta-7 contract
+## 🎯 The Beta-8 contract
 
-Waffle Beta-7 is built around two non-negotiable principles:
+Waffle Beta-8 is built around two non-negotiable principles:
 
 - **🧹 Zero-Debt.** Every component passes `vendor/bin/mago fmt`, `vendor/bin/mago lint`, `vendor/bin/mago analyze`, `vendor/bin/mago guard`, and `composer tests` with **zero errors, zero warnings, zero deprecations, zero infos, zero notices, zero helps, zero notes** — now including a repo-wide `cyclomatic-complexity` ceiling. No baseline files (`mago-*-baseline.toml`) exist anywhere in the tree — exceptions to the rule live as documented, reviewable `[analyzer.ignore]` entries in each component's `mago.toml`.
-- **🐘 PHP 8.5 Strict.** Property Hooks for DTO validation, Asymmetric Visibility (`public private(set)`) for safe state exposure, typed constants for ecosystem-wide identifiers, `final readonly` for value objects, and `#[\Override]` on every interface implementation. The `mixed` type is forbidden in component surfaces (PSR-mandated exceptions aside).
+- **🐘 PHP 8.5 Strict.** Property Hooks for DTO validation, Asymmetric Visibility (`public private(set)`) for safe state exposure, typed constants for ecosystem-wide identifiers, `final readonly` for value objects, and `#[\Override]` on every interface implementation. The `mixed` type is forbidden in component surfaces (PSR-mandated exceptions aside); no contract declares it beyond what PSR-6 and PSR-16 force, and the deprecated `MutationRecord::$value` keeps it only until `1.0.0-RC1`.
 
 `mago guard` enforces the **architectural perimeter** in every component: each `mago.toml` declares the exact list of permitted dependencies, and structural rules enforce `*Interface`, `*Exception`, and `Enum\` conventions across the whole ecosystem.
 
@@ -35,7 +35,7 @@ We follow the **Diátaxis** documentation framework to help you find exactly wha
 ### New to Waffle?
 - [**Installation & First App**](tutorials/quick-start.md): Get up and running in 5 minutes with Docker.
 - [**Your First Secured CRUD Endpoint**](tutorials/first-secured-crud-endpoint.md): Fail-closed ABAC, `#[Voter]`, CSRF, property-hook validation, and a pooled transactional write — step by step.
-- [**First Steps with Async Work and Telemetry**](tutorials/first-async-and-telemetry.md): Defer post-response work, scrape `/waffle-metrics`, and read the memory/pool gauges.
+- [**First Steps with Async Work and Telemetry**](tutorials/first-async-and-telemetry.md): Defer post-response work, scrape `/waffle-metrics`, and read the memory gauges.
 
 ### Solving a Problem?
 - [**Secure Your Controller**](how-to/secure-a-controller.md): Security level, `#[Voter]`, `#[PublicAccess]`, CSRF.
@@ -45,7 +45,7 @@ We follow the **Diátaxis** documentation framework to help you find exactly wha
 - [**Manage Configuration**](how-to/configuration.md): YAML + `%env(VAR)%` placeholders.
 - [**Handle Errors**](how-to/error-handling.md): RFC 7807 JSON responses.
 - [**Use Events**](how-to/events.md): PSR-14, `#[AsEventListener]`, lifecycle events.
-- [**Routing**](how-to/routing.md): `#[Route]` and `#[Argument]`.
+- [**Routing**](how-to/routing.md): `#[Route]`, each parameter typed by the method signature.
 - [**Validate & Cleanse Input**](how-to/validate-input.md): `Assert` inside PHP 8.5 property hooks → RFC 7807 422.
 - [**Run Database Migrations**](how-to/database-migrations.md): `waffle.database.*` config, then `make:migration`, `db:migrate`, `db:status` and `db:rollback` (RFC-022, OPS-03).
 - [**Rate-Limit Requests**](how-to/rate-limit-requests.md): a token bucket per subject or client IP, shared in Redis, with `RateLimit-*` headers and `429` (NET-01).
@@ -69,17 +69,17 @@ We follow the **Diátaxis** documentation framework to help you find exactly wha
 
 ### Under the Hood
 - [**Architecture**](explanation/architecture.md): The Component-First philosophy, the contracts perimeter, and the statelessness mandate.
-- [**Performance Strategy**](explanation/performance.md): Worker mode, preloading + AOT, memory-bounded proxying, pooling — and where the Beta-6 benchmark numbers will land.
+- [**Performance Strategy**](explanation/performance.md): Worker mode, preloading + AOT, memory-bounded proxying, pooling — and the measured Beta-7 numbers.
 - [**The Universal Data & Persistence Layer**](explanation/data-persistence.md): Why no ORM — SQR, per-backend compilers, stateless repositories, honest drivers (RFC-022).
 - [**The Request Lifecycle**](explanation/lifecycle.md): From index.php to Response.
 - [**Fail-Closed ABAC**](explanation/security-fail-closed-abac.md): Why missing voters now deny (Beta-1 / SEC-02).
 - [**The Two Authorization Layers**](explanation/security-two-layer-authorization.md): Object-integrity Level ladder vs. context-aware voters — why there are two `analyze()` methods (Beta-5 / AUTHZ-01, ARCH-01).
 - [**The Universal Authentication Bridge**](explanation/authentication-universal-bridge.md): One contract surface for every identity provider — and the zero-leak SecurityContext (RFC-021).
-- [**CSRF: Signed Double-Submit**](explanation/security-csrf-double-submit.md): Stateless HMAC + per-browser binding (Beta-1 / SEC-01).
+- [**CSRF: Signed Double-Submit**](explanation/security-csrf-double-submit.md): Stateless HMAC bound to the principal: the subject, else the browser's anonymous session (Beta-1 / SEC-01).
 
 ***
 
-*Written for Waffle Framework 0.1.0-beta7 on PHP 8.5 (the skeleton image runs 8.5.12). The pages were verified one by one against 0.1.0-beta6 and updated with each beta7 change; the four new components are documented in beta8 `[DOC-01]`.*
+*Written for Waffle Framework 0.1.0-beta8 on PHP 8.5 (the skeleton image runs 8.5.13). The pages were updated with each beta8 change, listed in the CHANGELOG; the four beta7 components are documented.*
 
 ***
 
