@@ -38,7 +38,12 @@ The runtime contains **no concrete framework dependencies at all** — it depend
    - rebuilds a PSR-7 `ServerRequestInterface` from the (FrankenPHP-repopulated) superglobals via the injected `GlobalsFactoryInterface::createFromGlobals()`,
    - calls `$kernel->handle($request)`,
    - emits the response via the injected `ResponseEmitterInterface::emit()`,
-   - runs `terminate()` when the kernel implements `TerminableInterface`.
+   - under FrankenPHP, hands the response to the client with `frankenphp_finish_request()`, after a failed emit too
+     (*`0.1.0-beta8`*): FrankenPHP otherwise sends a response only when the handler returns, so the client would wait
+     for the post-response work,
+   - runs `terminate()` when the kernel implements `TerminableInterface`: the deferred tasks of `waffle-commons/async`
+     run here, after the client holds the response. Under another SAPI the response is complete only when the script
+     ends, after `terminate()`.
 
    A request the factory refuses is answered with a last-resort `400`, and a kernel that throws with a last-resort `500`; neither propagates.
 

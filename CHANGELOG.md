@@ -112,6 +112,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
   handler goes again right after it, or every application exception is counted as a 500.
 - `reference/connection-pool.md`: a connection left inside a transaction (its rollback failed) is never dispensed
   again, inside the ping freshness window or not.
+- `reference/runtime.md`: under FrankenPHP the runtime hands the response to the client with
+  `frankenphp_finish_request()` before `terminate()`, so deferred tasks no longer delay it.
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config
