@@ -26,7 +26,7 @@ The payoff of the perimeter is substitution: any component can be replaced by an
 | **Security & identity** | `security` · `auth` | Fail-closed ABAC (`#[Voter]` / `#[PublicAccess]`), stateless HMAC CSRF, fail-closed CORS; the Universal Authentication Bridge (RFC-021) — OAuth2/OIDC, JWT, gateway assertions, API keys, WebAuthn passkeys. |
 | **Data** | `data` | The Universal Data & Persistence Layer (RFC-022): backend-agnostic query AST, per-engine compilers, stateless repositories, memory-resident connection pools, forward-only migrations. |
 | **CLI** | `console` | Zero-magic command runtime: `db:migrate`, `route:list`, the `make:*` scaffolding makers, and the AOT compilers. |
-| **Runtime & kernel** | `runtime` · `waffle` | The FrankenPHP worker loop (classic SAPI fallback); the kernel facade — `AbstractKernel`, controller dispatch, argument resolution, `#[Broadcast]` reactive hooks. |
+| **Runtime & kernel** | `runtime` · `waffle` | The FrankenPHP worker loop (classic SAPI fallback); the kernel facade — `AbstractKernel`, controller dispatch, argument resolution. |
 | **Observability** | `telemetry` · `telemetry-otel` | SDK-free Prometheus metrics behind the fail-closed `/waffle-metrics` endpoint; the opt-in OpenTelemetry tracing bridge. |
 | **Async** | `async` | Fiber-based finish-request task deferral under a bounded per-request budget. |
 
@@ -36,7 +36,7 @@ The [component reference index](../reference/index.md) links each one to its ful
 
 Waffle targets **FrankenPHP worker mode**: the process boots once, then serves thousands of requests without dying. That inverts the classic PHP safety model — nothing is thrown away for free at the end of a request anymore. Whatever a request leaves mutated on a shared service is *inherited by the next request*, which is both a correctness bug (state bleed) and a security bug (another user's data still in memory).
 
-The mandate that follows is simple to state and ruthless to enforce: **every piece of request-scoped state must be explicitly recyclable**. Services that hold such state implement `ResettableInterface`; at the end of each worker iteration the runtime cascades `reset()` through the container — the async task queue empties, the broadcast buffer clears, pooled connections roll back stragglers, the security context drops its identity. Memory stays flat across the worker's lifetime: the **zero memory-drift** invariant, `ΔM = 0`.
+The mandate that follows is simple to state and ruthless to enforce: **every piece of request-scoped state must be explicitly recyclable**. Services that hold such state implement `ResettableInterface`; at the end of each worker iteration the runtime cascades `reset()` through the container — the async task queue empties, pooled connections roll back stragglers, the security context drops its identity. Memory stays flat across the worker's lifetime: the **zero memory-drift** invariant, `ΔM = 0`.
 
 Compliance is audited, not assumed. The **igor-php** static audit (`wfl igor`, `igor:audit`) flags any class that mutates persistent state, forgets a property in its `reset()`, or touches a dangerous global — and the ecosystem gate is **0 KO**. The flip side of the mandate is what makes worker mode worth it: state that is *deliberately* memory-resident (warm PDO handles in the [connection pool](connection-pooling.md), the compiled route table, APCu metric counters) survives across requests by design, with its reset semantics spelled out.
 
@@ -47,7 +47,6 @@ A request enters through `WaffleRuntime`, which rebuilds a PSR-7 request from th
 The kernel is **event-driven** (PSR-14) around that spine. Lifecycle events allow request injection and response decoration without touching core logic, and the post-emission `TerminateEvent` — fired *after* the response has been flushed to the client — is the anchor for everything that should never sit on the user-perceived latency path:
 
 - [finish-request task deferral](async-finish-request-deferral.md) drains the bounded per-request queue of deferred work (mail, audit, webhooks), each task isolated in its own Fiber;
-- the [reactive broadcast flush](reactive-broadcast.md) pushes recorded `#[Broadcast]` mutations over Server-Sent Events;
 - in dev, the orphaned-connection listener inspects the connection tracker and warns about handles a request failed to release.
 
 ## Ahead-of-Time compilation

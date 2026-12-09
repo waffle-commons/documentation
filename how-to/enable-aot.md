@@ -100,7 +100,7 @@ Check the first boot's log: a successful load logs the staleness reminder below;
 
 ## How it works
 
-- **Container.** The `ContainerCompiler` reads the locked container's service definitions and emits a class that resolves *inlinable* services (class-string concretes with statically-resolvable constructors) through literal `new …` calls, delegating closures and pre-built objects to the composed runtime container. The compiled graph is proven identical to the runtime graph by a snapshot test.
+- **Container.** The `ContainerCompiler` reads the locked container's class definitions through `CompilableContainerInterface::classDefinitions()` (a container that is not compilable is refused with a `CompilerException`) and emits a class that resolves *inlinable* services (class-string concretes with statically-resolvable constructors) through literal `new …` calls, delegating closures and pre-built objects to the composed runtime container. The compiled graph is proven identical to the runtime graph by a snapshot test.
 - **Routes.** The `RouteTrie` resolves matches in O(depth) by indexing routes on their path segments, reproducing the sequential matcher's priority ordering, 405 handling, and HEAD/OPTIONS semantics exactly.
 - **Fallback.** A disabled flag, a missing, corrupt or (outside dev/test) writable artifact, the wrong class, or a construction failure all degrade to the reflection path — the loader logs a `warning()` and returns the runtime container unchanged.
 
@@ -109,6 +109,7 @@ Check the first boot's log: a successful load logs the staleness reminder below;
 The loader does **not** fingerprint the artifact against your code (AOT-04, by design — no brittle invalidation daemon). A stale artifact silently serves an **outdated service graph**. So:
 
 - Every successful AOT load emits a prominent `LoggerInterface::warning()` reminding you that the artifact is not validated against the current code and **must** be regenerated. Treat that warning as a checklist item, not noise.
+- **After every framework upgrade, regenerate both artefacts** (`container:compile`, `route:compile`). The compiled container declares `get(string $id): object` as the container contract does (since 0.1.0-beta8); an artefact compiled before 0.1.0-beta8 declares `get(): mixed`, and loading it is a fatal error, not a fallback to reflection.
 - Make `container:compile` and `route:compile` a **build/deploy step** that runs after every code change — alongside `composer install --no-dev` and OPcache warm-up — never a one-off you forget. If in doubt, delete the artifacts: a missing artifact falls back cleanly to reflection.
 
 ```bash

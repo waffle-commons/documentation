@@ -17,7 +17,7 @@ namespace Waffle\Commons\Contracts\Container;
 interface CompiledContainerInterface extends ContainerInterface {}
 ```
 
-It adds no methods — a compiled container is a drop-in `ContainerInterface`. The marker lets the kernel's loader recognise an artifact as a valid compiled container before swapping it in. The inherited surface (`get()`, `has()`, `set()`, `reset()`) is implemented by the generated class.
+It adds no methods — a compiled container is a drop-in `ContainerInterface`. The marker lets the kernel's loader recognise an artifact as a valid compiled container before swapping it in. The inherited surface (`get()`, `has()`, `set()`, `reset()`) is implemented by the generated class. The marker is `@internal` since `0.1.0-beta8`, outside the BC promise (`contracts/BC-POLICY.md`): `container:compile` generates its only implementation, and the kernel's loader is its only reader.
 
 ## Container compiler — `Waffle\Commons\Console\Compiler\ContainerCompiler`
 
@@ -34,7 +34,7 @@ public function compile(
 ): string;                                          // generated source, including the <?php tag
 ```
 
-- Reads the container's private `definitions` map via `ReflectionObject` — so the compiler depends only on the container **contract**, never the concrete `Waffle\Commons\Container` package. A container that exposes no inspectable `definitions` array throws a `Waffle\Commons\Console\Exception\CompilerException`.
+- Reads the class definitions through `Waffle\Commons\Contracts\Container\CompilableContainerInterface::classDefinitions()` (`array<string, string>`: the ids whose definition is a class name, mapped to that class name) — so the compiler depends only on the container **contract**, never the concrete `Waffle\Commons\Container` package. A container that does not implement `CompilableContainerInterface` is refused with a `Waffle\Commons\Console\Exception\CompilerException`.
 - **Inlinable** definitions (class-string concretes for an *instantiable* class whose every constructor parameter is statically resolvable) are wired with a literal `new \FQCN(...)` expression. **Closures** (lazy factories), **pre-built objects**, and non-instantiable/abstract classes are *passthroughs* — the generated `get()` delegates them to the composed runtime container.
 - Argument emission mirrors `Waffle\Commons\Container\Autowire::resolveDependencies()` exactly: a nullable, unregistered dependency emits `$this->has($id) ? $this->get($id) : null`; a non-nullable one emits a bare `$this->get($id)` (so it throws identically for an unknown id); a union-typed parameter emits a `has()`-guarded ternary chain that picks the first *registered* member left-to-right, falling back to the declared default. Variadics are skipped; primitive parameters use their default literal.
 
@@ -54,9 +54,9 @@ final class CompiledContainer implements \Waffle\Commons\Contracts\Container\Com
         private readonly \Waffle\Commons\Contracts\Container\ContainerInterface $runtime,
     ) {}
 
-    public function get(string $id): mixed;          // non-INLINED ids delegate to $this->runtime BEFORE the memo check; inlined ids are built (a match($id) of literal `new …`) through $this->runtime->memoise()
+    public function get(string $id): object;         // non-INLINED ids delegate to $this->runtime BEFORE the memo check; inlined ids are built (a match($id) of literal `new …`) through $this->runtime->memoise()
     public function has(string $id): bool;           // → $this->runtime->has($id)
-    public function set(string $id, object|callable|string $concrete): void; // → $this->runtime->set(...)
+    public function set(string $id, object|string $concrete): void; // → $this->runtime->set(...)
     public function reset(): void;                   // → $this->runtime->reset(), whose cascade covers the inlined instances too
 }
 ```
@@ -64,6 +64,8 @@ final class CompiledContainer implements \Waffle\Commons\Contracts\Container\Com
 The memo holds **only the inlined services** — `get()` guards on the `self::INLINED` membership map and delegates every non-inlined id (closures, pre-built objects, passthroughs) to the runtime container *without* memoising it locally, so a resettable passthrough resets exactly once per request (the runtime memo stays its single owner). An inlined id is built through the runtime container's `memoise()`, so the runtime memo holds it too, and `reset()` simply delegates: the runtime's cascade resets each service implementing `Waffle\Commons\Contracts\Service\ResettableInterface` exactly once. Nothing ever **evicts** the memo: identity persists for the worker's lifetime, exactly like the runtime container's own `reset()`. When no definition is inlinable the memo is omitted entirely. No new cross-request state is introduced (`igor-php` clean).
 
 The constructor is typed on the contracts' `ContainerInterface` (*since `0.1.0-beta8`*), so it accepts the container the kernel actually hands it, the `SecureContainer` decorator over the runtime container. Over a container other than the `$runtimeContainer` class it was compiled against, the generated `get()` delegates every id to that container, so the decorator's own checks still run. An artefact compiled before `0.1.0-beta8` was typed on the concrete container and never loaded under the kernel (the loader fell back to reflection): run `container:compile` again.
+
+The generated `get()` is declared `get(string $id): object`, as the container contract does (*since `0.1.0-beta8`*). An artefact compiled before `0.1.0-beta8` declares `get(): mixed`, which is a fatal error to load against the beta8 contract, not a fallback: regenerate both artefacts (`container:compile` and `route:compile`) after every framework upgrade.
 
 One instance per id (since 0.1.0-beta7): because the compiled `get()` memoises an inlined id in the runtime container, a closure factory or runtime-autowired passthrough that resolves the same id gets the same instance, whichever side resolved it first. In Beta-6 such an id existed once per memo, an accepted constraint that is now lifted. The runtime container class must therefore provide `memoise(string $id, Closure $build)` (see [`reference/container`](container.md#beyond-the-interface--memoise)), and the compiler refuses one without it when any definition is inlinable. An artefact compiled before 0.1.0-beta7 keeps the old behaviour until `container:compile` runs again. Graph parity is structural (FQCN-normalised deep-equality).
 
@@ -172,7 +174,7 @@ Default artifact path **`var/cache/routes.trie.php`**, overridable with the posi
 
 ## Exceptions
 
-- `Waffle\Commons\Console\Exception\CompilerException` — raised by `ContainerCompiler::compile()` when the container exposes no inspectable `definitions` map (or the property is not an array), or when a definition is inlinable and the runtime container class has no `memoise()` method or cannot be loaded.
+- `Waffle\Commons\Console\Exception\CompilerException` — raised by `ContainerCompiler::compile()` when the container does not implement `CompilableContainerInterface` (it cannot list its class definitions), or when a definition is inlinable and the runtime container class has no `memoise()` method or cannot be loaded.
 
 ## Worker-safety contract
 

@@ -1,6 +1,6 @@
 # Container Reference (`waffle-commons/container`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Adds the dev-only state-reset compliance scanner (DIAG-02)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *The container contract returns `object`; `lock()` runs the compliance scan on every kernel boot*
 > **PSR Compliance:** PSR-11 (`Psr\Container\ContainerInterface`)
 
 A strict PSR-11 container with reflection-based autowiring, circular-dependency detection, and worker-mode reset semantics. Core services (the PSR-11 `ContainerInterface` itself) cannot be redefined after registration.
@@ -13,7 +13,7 @@ namespace Waffle\Commons\Container;
 final class Container implements ContainerInterface
 {
     /**
-     * @param array<string, string|Closure|object|callable> $definitions
+     * @param array<string, object|string> $definitions A class name, a Closure factory or an instance, by id.
      */
     public function __construct(
         array $definitions = [],
@@ -22,7 +22,7 @@ final class Container implements ContainerInterface
 }
 ```
 
-`$strictComplianceScan = true` enables the dev-only `Waffle\Commons\Container\Compliance\ComplianceScanner` (DIAG-02): a boot-time scan of the resolved instances, run when the container is locked, that flags worker-unsafe residual state. Leave it `false` in production.
+`$strictComplianceScan = true` enables the dev-only `Waffle\Commons\Container\Compliance\ComplianceScanner`: a boot-time scan of the resolved instances, run when the container is locked, that flags worker-unsafe residual state. Leave it `false` in production.
 
 A definition value can be:
 
@@ -37,11 +37,22 @@ A definition value can be:
 From `Waffle\Commons\Contracts\Container\ContainerInterface` (which extends `Psr\Container\ContainerInterface` and `ResettableInterface`):
 
 ```php
-public function get(string $id): mixed;
+public function get(string $id): object;
 public function has(string $id): bool;
-public function set(string $id, object|callable|string $concrete): void;
+public function set(string $id, object|string $concrete): void;
 public function reset(): void;
 ```
+
+`get()` always returns an object: a factory or definition that yields anything else (a string, `null`) is refused with `ContainerException`. A `Closure` is passed as an `object`.
+
+`Container` also implements `Waffle\Commons\Contracts\Container\LockableContainerInterface` and `CompilableContainerInterface`:
+
+```php
+public function lock(): void;               // LockableContainerInterface
+public function classDefinitions(): array;  // CompilableContainerInterface — array<string, string>
+```
+
+`lock()` closes registration: `set()` then throws `ContainerException`. A second call leaves it locked; `reset()` never unlocks it. With the strict compliance scan on, `lock()` first runs the scan and throws `ComplianceException` (which extends `ContainerException`). `classDefinitions()` returns the ids whose definition is a class name, mapped to that class name (what `container:compile` reads); closures and instances are left out.
 
 ### Beyond the interface — `memoise()`
 
@@ -84,6 +95,20 @@ private const CORE_SERVICES = [
 ```
 
 `set()` against any of these identifiers after registration throws `ContainerException` — preventing application code from swapping out the container at runtime.
+
+## Upgrade note — the compliance scan at boot (since 0.1.0-beta8)
+
+Since 0.1.0-beta8 every kernel boot locks the container: `SecureContainer::lock()` forwards to its lockable inner container. With the strict compliance scan on (development), that lock checks every service **instance** the container holds at that point (each one the boot has resolved, whether `set()` received it built or a factory built it), and refuses a property that is not `readonly`, `static` or virtual, unless the property or its class carries `#[WorkerSafe]` (`IgorPhp\IgorBundle\Attribute\WorkerSafe`), or the service implements `ResettableInterface`. Production boots do not scan.
+
+A beta7 boot never ran the scan, so an application that upgrades can meet a `Waffle\Commons\Container\Exception\ComplianceException` naming `Class::$property`. The fixes:
+
+- make the property `readonly`;
+- implement `ResettableInterface` with a `reset()`;
+- mark a property set once at boot `#[WorkerSafe]`;
+
+Registering a factory instead of an instance is not a fix: the service it builds is shared all the same, whether or not the boot resolves it before the lock. A property that comes from a trait (PSR-3's `LoggerAwareTrait`) cannot carry the attribute: mark the class. Value objects with validating hooks (`RetryPolicy`, `CircuitBreakerPolicy`, …) are not services: pass them to constructors instead of registering them.
+
+See `container/src/Compliance/ComplianceScanner.php`, `container/src/Exception/ComplianceException.php` and `security/src/Container/SecureContainer.php`.
 
 ## Worker-mode reset
 
