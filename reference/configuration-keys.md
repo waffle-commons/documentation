@@ -135,10 +135,10 @@ The bounds come from `RetryPolicy`, `TimeoutPolicy` and `CircuitBreakerPolicy` i
 
 | Key | Type | Template value | Default | Read by |
 | :--- | :--- | :--- | :--- | :--- |
-| `waffle.paths.controllers` | string | `src/Controller` | none | `AbstractKernel` (container discovery, under `APP_ROOT`), the `Router`, and `bin/waffle`. |
-| `waffle.paths.services` | string | `src/Service` | none | `AbstractKernel` (container discovery, under `APP_ROOT`). |
+| `waffle.paths.controllers` | string | `src/Controller` | none | `AbstractKernel` (container discovery, under the application root: `waffle.paths.root`, else `APP_ROOT`), the `Router`, and `bin/waffle`. |
+| `waffle.paths.services` | string | `src/Service` | none | `AbstractKernel` (container discovery, under the application root, as above). |
 | `waffle.paths.event_listeners` | string | `src/EventListener` | none | `EventListenerDiscovery`, under `APP_ROOT` like the two keys above. *Fixed in `0.1.0-beta7`:* the template pointed at `app/EventListener`, which the skeleton does not have, and the path was not resolved under `APP_ROOT`. |
-| `waffle.paths.root` | string | not set | the `APP_ROOT` constant | `AbstractKernel` itself: the application root. With neither, the boot throws `InvalidConfigurationException`. *Added `0.1.0-beta8`.* |
+| `waffle.paths.root` | string | not set | the `APP_ROOT` constant | `AbstractKernel` itself: the application root. The preferred way to name it: the `APP_ROOT` constant stays a fallback throughout 1.x. With neither, the boot throws `InvalidConfigurationException`. *Added `0.1.0-beta8`.* |
 | `waffle.paths.compiled_container` | string | not set | `var/cache/CompiledContainer.php` | `AbstractKernel` itself: the AOT container artifact, absolute or relative to the root. Outside `dev` and `test` the loader refuses an artifact the worker could rewrite and boots on reflection. See [How to: Enable AOT](../how-to/enable-aot.md). *Added `0.1.0-beta8`.* |
 
 ## Cache — RFC-013

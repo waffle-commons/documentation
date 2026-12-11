@@ -13,6 +13,9 @@ Released in lockstep with the Waffle Commons umbrella tag.
 ## [Unreleased]
 
 ### Changed
+- `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and
+  the `APP_ROOT` constant stays its fallback throughout 1.x (the EcoShield gateway's GW-16, decided 2026-12-05);
+  container discovery reads `waffle.paths.controllers` and `waffle.paths.services` under that root.
 - The beta8 behaviour changes are documented as they landed, each page stamped `0.1.0-beta8` and checked against
   the source: `reference/cache.md` (one JSON value codec, a TTL of zero or less deletes, the DSN-safe factory,
   `RedisCache::compute()` needs `EVAL`); `reference/telemetry.md` and `reference/pipeline.md` (the bearer
