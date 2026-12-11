@@ -26,7 +26,7 @@ random per-process value.
 
 | Key | Type | Template value | Default | Read by |
 | :--- | :--- | :--- | :--- | :--- |
-| `waffle.env` | string | `%env(APP_ENV)%` | — | The demo `AuthDemoController` only. The kernel's environment comes from `APP_ENV` in `public/index.php`. |
+| `waffle.env` | string | `%env(APP_ENV)%` | the `APP_ENV` process variable, else `prod` | waffle's `AbstractKernel::boot()`, once per worker: the kernel's environment, which decides the compiled container's write protection (relaxed in `dev` and `test` only, see [aot.md](aot.md)). With the key absent or empty, the kernel reads `APP_ENV` from the process environment, then falls back to `prod`; that fallback stays through 1.x (*since `0.1.0-beta8`*; before, the kernel read only the process environment). A value that is not a string refuses the boot. Also read by the demo `AuthDemoController`. |
 | `waffle.trusted_hosts` | list<string> | `[localhost]` | `[]` | `AppKernelFactory` → `TrustedHostMiddleware`. The `TRUSTED_HOSTS` environment variable (comma-separated) replaces the list when it is set. In production an empty list refuses the boot (`allowEmpty: false`); in `dev` and `test` it disables the check. |
 
 ## Probes and shutdown — OPS-01/02

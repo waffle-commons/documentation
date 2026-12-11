@@ -114,6 +114,10 @@ Released in lockstep with the Waffle Commons umbrella tag.
   again, inside the ping freshness window or not.
 - `reference/runtime.md`: under FrankenPHP the runtime hands the response to the client with
   `frankenphp_finish_request()` before `terminate()`, so deferred tasks no longer delay it.
+- `reference/core.md`, `reference/configuration-keys.md` and `reference/aot.md`: the kernel takes its environment
+  from `waffle.env`, then the `APP_ENV` process variable, then `prod` (GW-KERNEL-ENV), and only the compiled
+  container's write protection depends on it. `core.md` no longer says `boot()` sets the `$booted` guard:
+  `configure()` does.
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config

@@ -43,7 +43,7 @@ public function setEventDispatcher(EventDispatcherInterface $dispatcher): void;
 
 ### `boot(): static`
 
-Initializes the environment (`APP_ENV`, environment string) and flips the `$booted` guard. Idempotent — calling it twice is a no-op.
+Settles the kernel's environment: the `waffle.env` configuration key, else the `APP_ENV` process variable, else `prod` (*since `0.1.0-beta8`*; the `APP_ENV` fallback stays through 1.x). The template apps fill the key from `APP_ENV` through the environment registry, so a value from `.env` counts. A `waffle.env` value that is not a string refuses the boot (`InvalidConfigurationExceptionInterface`). `configure()` sets the `$booted` guard; once it has, `boot()` is a no-op.
 
 ### `configure(): void`
 
