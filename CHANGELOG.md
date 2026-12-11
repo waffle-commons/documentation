@@ -118,6 +118,10 @@ Released in lockstep with the Waffle Commons umbrella tag.
   from `waffle.env`, then the `APP_ENV` process variable, then `prod` (GW-KERNEL-ENV), and only the compiled
   container's write protection depends on it. `core.md` no longer says `boot()` sets the `$booted` guard:
   `configure()` does.
+- `reference/http-client.md`, `reference/contracts.md` and the resilience how-to: a circuit's name is its origin,
+  followed by a space and its group with `withCircuitGroup()`, in the metric labels, the `CircuitStateChanged`
+  event and the `CircuitOpenException` message; each group is a circuit of its own, so the groups must stay a
+  small, fixed set (GW-12).
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config

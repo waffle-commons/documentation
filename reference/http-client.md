@@ -255,6 +255,7 @@ final readonly class CircuitBreakerClient implements ClientInterface, SettlingCl
 
     /**
      * A copy whose circuits are keyed by origin plus the group `$group` names for a request.
+     * Each group is a circuit of its own: map requests to a small, fixed set of groups.
      *
      * @param Closure(RequestInterface): string $group
      */
@@ -271,7 +272,11 @@ final readonly class CircuitBreakerClient implements ClientInterface, SettlingCl
 - **Circuit groups** (*since `0.1.0-beta8`*): `withCircuitGroup(static fn(RequestInterface $r): string => …)`
   keys each circuit by origin plus the group the closure names (`origin group`), so the failures of one route
   group (say, `/reports/`) do not open the circuit of the others on the same host. An empty group keeps the
-  origin's own circuit.
+  origin's own circuit. Each group is a circuit of its own, with its own storage key and its own series of
+  every metric: map requests to a small, fixed set of groups (a route prefix), never to a raw path or a value
+  the client chooses. The circuit's name, in the metric labels, the `CircuitStateChanged` event and the
+  `CircuitOpenException` message, is the origin followed by a space and the group
+  (`https://api.example.com:443 reports`).
 - An open circuit throws `CircuitOpenException` (`503`) before any connection. A batch checks every
   request's circuit before any is sent; a refused request settles as its `CircuitOpenException`.
 - When the storage is unavailable, the breaker behaves as closed: the call goes through, the observers'

@@ -120,6 +120,10 @@ protect nothing.
           : '',
   );
   ```
+
+  Each group is a circuit of its own, with its own Redis key and its own metric series. Keep the groups a
+  small, fixed set, as above: a closure that returned the raw path would open a new circuit for every URL a
+  client sends.
 - An open circuit fails fast with `CircuitOpenException`, code `503`, before any connection is opened. The
   error handler renders that status.
 - After the cool-down the circuit is half-open: `half_open_trials` calls go through (1 to

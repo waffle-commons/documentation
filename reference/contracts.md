@@ -598,7 +598,11 @@ enum CircuitState: string
 
 final readonly class CircuitStateChanged   // Contracts\CircuitBreaker\Event
 {
-    /** @param string $circuit The upstream origin the circuit protects, e.g. "https://api.example.com:443". */
+    /**
+     * @param string $circuit The circuit's name: the upstream origin it protects, e.g. "https://api.example.com:443",
+     *                        followed by a space and a group when the breaker splits that origin into several
+     *                        circuits, e.g. "https://api.example.com:443 reports".
+     */
     public function __construct(
         public string $circuit,
         public CircuitState $from,
