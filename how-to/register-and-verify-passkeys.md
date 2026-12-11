@@ -23,7 +23,7 @@ $container->set(WebAuthnVerifierInterface::class, $verifier);
 
 Set `userVerification: 'required'` for **passwordless** logins — the library then rejects any response whose authenticator did not verify the user (biometric / PIN). The value is validated at construction: an unsupported string throws `WebAuthnException` immediately (fail-closed), so a misconfigured relying party never boots into a weakened state. `'discouraged'` is intentionally not accepted.
 
-> The relying-party id and origins are security-critical: they bind every passkey to your domain. A mismatch between `relyingPartyId`, `allowedOrigins`, and the URL the browser actually loads makes every ceremony fail.
+> The relying-party id and origins are security-critical: they bind every passkey to your domain. A mismatch between `relyingPartyId`, `allowedOrigins`, and the URL the browser actually loads makes every ceremony fail. Run both ceremonies in a top-level page: a ceremony in an iframe that is not same-origin with the page around it is refused (*since `0.1.0-beta8`*).
 
 ## 2. Implement the app-provided stores
 
@@ -160,11 +160,11 @@ $stack->add(middleware: new AuthenticationMiddleware($bridge));
 | Situation | Result |
 |---|---|
 | Unsupported `userVerification` value | `WebAuthnException` at **construction** (the adapter never builds) |
-| Bad challenge / origin / signature, or unsupported attestation format on registration | `InvalidWebAuthnRegistrationException` → **400**; credential never enrolled |
+| Bad challenge / origin / signature, a cross-origin iframe, or unsupported attestation format on registration | `InvalidWebAuthnRegistrationException` → **400**; credential never enrolled |
 | Unknown, consumed or expired registration ceremony; credential id already registered | `InvalidWebAuthnRegistrationException` → **400** |
 | The counter changed during verification (compare-and-set lost) | `InvalidWebAuthnAssertionException` → **401** |
 | A decoy secret that fails the key-material rule | `MissingAuthSecretException` at **construction** |
-| Bad challenge / origin / signature, unknown credential, or non-monotonic counter on login | `InvalidWebAuthnAssertionException` → **401** (also an `AuthenticationExceptionInterface`) |
+| Bad challenge / origin / signature, a cross-origin iframe, unknown credential, or non-monotonic counter on login | `InvalidWebAuthnAssertionException` → **401** (also an `AuthenticationExceptionInterface`) |
 | Malformed assertion body / missing credential id | `InvalidWebAuthnAssertionException` → **401** |
 | Corrupt stored base64url credential field | `WebAuthnException` |
 

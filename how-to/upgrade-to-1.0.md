@@ -177,6 +177,8 @@ These run without an error but behave differently. §8.3 of `BC-POLICY.md` has t
   off, or an `SsrfGuard` with an allow-list for private upstreams. Proxy settings from the environment are ignored:
   use `Client::withProxy()`. The circuit breaker counts a transport failure or a 502, 503 or 504; a 500 is the
   upstream answering, so it counts as a success. A numeric IPv4 shorthand host such as `127.1` is refused.
+- **Passkeys run in a top-level page.** A registration or a login in an iframe that is not same-origin with the
+  page around it is refused ([WebAuthn reference](../reference/webauthn.md)).
 - **Console exit codes.** A usage error or an unknown command exits 64. `security:audit` and
   `security:compare-audit` exit 1 on findings. Check scripts that test for one exit code.
 - **The queue.** `acknowledge()` and `release()` return false for a delivery another worker already settled, and

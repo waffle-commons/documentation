@@ -133,6 +133,9 @@ Released in lockstep with the Waffle Commons umbrella tag.
   followed by a space and its group with `withCircuitGroup()`, in the metric labels, the `CircuitStateChanged`
   event and the `CircuitOpenException` message; each group is a circuit of its own, so the groups must stay a
   small, fixed set (GW-12).
+- The passkey pages (`reference/webauthn.md`, `how-to/register-and-verify-passkeys.md`,
+  `explanation/webauthn-passkeys.md`) and the upgrade guide state that `WebAuthnLibAdapter` refuses a ceremony
+  in a cross-origin iframe, at registration and at login (SPK-03).
 
 ### Deprecated
 - The pages mark the beta8 deprecations, all removed in `1.0.0-RC1`: telemetry `Support\Coerce`, config
