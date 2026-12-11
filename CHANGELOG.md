@@ -14,7 +14,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ### Added
 - `how-to/upgrade-to-1.0.md`, "How to Upgrade from the Beta Series to 1.0" (DOC-01). It covers the requirements that
-  move (PHP `^8.5.13`, Predis 3, `psr/log` 3, the auth and OTel library floors), the three compiled artefacts to
+  move (PHP `^8.5.13`, Predis 3, the auth and OTel library floors), the three compiled artefacts to
   rebuild, the contract signatures an implementer or a caller follows, and what the boot now checks: the key-material
   rule, the bounded settings, the container lock and the DIAG-02 compliance scan. Then come the behaviour that
   changed, what the beta8 skeleton adds to an application's own code, the deprecations to replace, and the move to

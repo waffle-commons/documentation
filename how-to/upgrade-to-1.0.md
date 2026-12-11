@@ -39,14 +39,13 @@ List every `waffle-commons/*` package you require at `^0.1.0-beta8`, then update
 composer update 'waffle-commons/*' --with-all-dependencies
 ```
 
-Six requirements move with beta8. If your `composer.json` pins one of them lower, the update fails until you raise
+Five requirements move with beta8. If your `composer.json` pins one of them lower, the update fails until you raise
 it:
 
 | Requirement | `0.1.0-beta7` | `0.1.0-beta8` | Why |
 |---|---|---|---|
 | PHP, in every package | `^8.5` | `^8.5.13` | A security release. The skeleton image runs it under FrankenPHP 1.13.6. |
 | `predis/predis`, required by `waffle-commons/cache` | `^2.4` | `^3.7.1` | An application that pins `^2` moves to `^3.7.1` in the same update. |
-| `psr/log`, required by `waffle-commons/runtime` and `waffle-commons/queue` | — | `^3.0` | New: they log through PSR-3. |
 | `web-auth/webauthn-lib`, required by `waffle-commons/auth` | `^5.3` | `^5.3.18` | The first release without the published advisories. |
 | `symfony/serializer`, required by `waffle-commons/auth` | `^8.1` | `^8.1.12` | The same. |
 | `symfony/http-client`, required by `waffle-commons/telemetry-otel` | `^8.1` | `^8.1.12` | The same. |
@@ -150,7 +149,7 @@ key material once hex or base64 is decoded, at least 10 distinct bytes, no repea
 - an `#[AsEventListener]` the provider cannot resolve throws `InvalidListenerException` instead of being skipped
   ([Use Events](events.md)).
 
-**The container is locked at every boot.** At the end of `configure()`, the kernel locks its container: afterwards
+**The container is locked at every boot.** In `configure()`, once the services are registered, the kernel locks its container: afterwards
 `set()` throws, while `get()`, `has()` and `reset()` keep working. Register every service at boot, never during a
 request. A container that does not implement `Container\LockableContainerInterface` stops the boot.
 
@@ -199,7 +198,7 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
   `WAFFLE_AUTH_SECRET`, as two distinct values that pass the skeleton's secret rule, or with the `.env.example`
   placeholder. Generate each with `openssl rand -hex 32`.
 - **Bridge keys are derived.** The skeleton signs and verifies with keys derived from `WAFFLE_AUTH_SECRET` (HKDF-SHA256,
-  with the labels `Auth\Constant::ASSERTION_KEY_INFO`, `JWT_KEY_INFO` and `OAUTH_TRANSACTION_KEY_INFO`), never with
+  with the labels of the contracts' `Auth\Constant`: `ASSERTION_KEY_INFO`, `JWT_KEY_INFO` and `OAUTH_TRANSACTION_KEY_INFO`), never with
   the secret itself. Tokens and assertions signed before stop validating, and a bridge peer must derive the same
   keys. For a peer that cannot yet, `waffle.auth.legacy_raw_assertion_key: true` keeps the raw secret for the
   assertion key alone, with a warning at every boot.
