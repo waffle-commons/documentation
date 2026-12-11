@@ -179,6 +179,8 @@ final readonly class ApiDocsMiddleware implements MiddlewareInterface
         private StreamFactoryInterface $streamFactory,
         private string $title = 'API',
         private string $version = '1.0.0',
+        private OpenApiGenerator $generator = new OpenApiGenerator(),
+        private bool $enabled = true,
     ) {}
 }
 ```
@@ -186,8 +188,10 @@ final readonly class ApiDocsMiddleware implements MiddlewareInterface
 `GET /_docs` serves a Swagger UI page and `GET /_docs/openapi.json` the document generated from the routes at that
 moment; every other request passes through. Mount it **in debug mode only, before the routing middleware**:
 production refuses debug mode, so there both paths fall through to the router — a 404 unless one of the
-application's routes matches them. The skeleton's `App\Factory\ApiDocsFactory` does exactly that, and adds nothing
-when the package is not installed. The document describes every route, including those a voter protects, which is
+application's routes matches them. Pass `enabled: $debug` as well (*since `0.1.0-beta8`*), so the class holds the
+guard too: with `enabled` false, both paths fall through to the pipeline. `$generator` is optional, as it is for
+`openapi:generate`. The skeleton's `App\Factory\ApiDocsFactory` does all of that, and adds nothing when the package
+is not installed. The document describes every route, including those a voter protects, which is
 one more reason it never runs in production.
 
 The page loads Swagger UI 5.33.3 from jsDelivr, both files pinned by their Subresource Integrity hashes, and sends its

@@ -12,6 +12,14 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ## [Unreleased]
 
+### Added
+- `how-to/upgrade-to-1.0.md`, "How to Upgrade from the Beta Series to 1.0" (DOC-01). It covers the requirements that
+  move (PHP `^8.5.13`, Predis 3, `psr/log` 3, the auth and OTel library floors), the three compiled artefacts to
+  rebuild, the contract signatures an implementer or a caller follows, and what the boot now checks: the key-material
+  rule, the bounded settings, the container lock and the DIAG-02 compliance scan. Then come the behaviour that
+  changed, what the beta8 skeleton adds to an application's own code, the deprecations to replace, and the move to
+  `1.0.0-RC1` and `1.0.0`. The README links it.
+
 ### Changed
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and
   the `APP_ROOT` constant stays its fallback throughout 1.x (the EcoShield gateway's GW-16, decided 2026-12-05);
@@ -141,6 +149,10 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - The reactive broadcast pages: `reference/broadcast.md`, `how-to/broadcast-state-changes.md` and
   `explanation/reactive-broadcast.md`. The index, the README, `reference/async.md` and the architecture explanation
   now describe the surface as deprecated, and no page links to the removed ones.
+
+### Fixed
+- `reference/openapi.md`: `ApiDocsMiddleware`'s constructor lists `$generator` and `$enabled` (default true), and the
+  page says to pass `enabled: $debug`, as the skeleton does.
 
 ## [0.1.0-beta7] — 2026-11
 
