@@ -422,12 +422,16 @@ final readonly class Base64Url
     public static function encode(string $binary): string;
 
     /**
-     * The bytes an unpadded (or padded) base64url value encodes, or null on any malformed input: strict mode,
-     * no character is skipped.
+     * The bytes an unpadded base64url value encodes, or null on anything encode() would not have written: a
+     * character outside the alphabet, padding, whitespace, unused trailing bits that are not zero.
      */
     public static function decode(string $value): ?string;
 }
 ```
+
+One value has one spelling: `decode()` returns `null` for `YQ==`, `YR` and `"YQ\n"`, although all three carry the byte of
+`YQ`. A token compared, cached or revoked as a string is therefore the token that was signed. A caller that
+receives padded base64 from a third party strips the padding itself before it decodes.
 
 ## `DefaultPort` — a scheme's default port
 
