@@ -27,6 +27,9 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `how-to/register-and-verify-passkeys.md` and `reference/configuration-keys.md`: the `array` cache lasts one
     request, and passkeys then keep a `file` cache of their own. `reference/telemetry.md`: `MeteredCache` passes the
     end of the request on.
+  - `reference/runtime.md`, `reference/http.md`, `tutorials/quick-start.md` and `how-to/upgrade-to-1.0.md`: the runtime
+    answers a malformed request 400 and any other failure 500, and reports what it contains to its logger, which every
+    `public/index.php` example now passes.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

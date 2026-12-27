@@ -309,8 +309,10 @@ declare(strict_types=1);
 
 use Waffle\Commons\Http\Emitter\ResponseEmitter;
 use Waffle\Commons\Http\Factory\GlobalsFactory;
+use Waffle\Commons\Log\Channel\LogChannel;
 use Waffle\Commons\Runtime\WaffleRuntime;
 use App\Factory\AppKernelFactory;
+use App\Factory\LoggerFactory;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -321,8 +323,10 @@ $kernel = AppKernelFactory::create(
     debug: getenv('APP_DEBUG') === 'true',
 );
 
-// The app wires the concrete http factory + emitter into the agnostic runtime.
-(new WaffleRuntime(new GlobalsFactory(), new ResponseEmitter()))->loop($kernel, maxRequests: 500);
+// The app wires the concrete http factory + emitter into the agnostic runtime, and its logger: the
+// only trace of a failure outside the error handler.
+$runtime = new WaffleRuntime(new GlobalsFactory(), new ResponseEmitter(), LoggerFactory::create(LogChannel::CORE));
+$runtime->loop($kernel, maxRequests: 500);
 ```
 
 Under FrankenPHP worker mode, `loop()`:

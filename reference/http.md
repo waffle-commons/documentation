@@ -208,6 +208,7 @@ The application wires these `http` classes into the agnostic runtime:
 $runtime = new WaffleRuntime(
     globalsFactory: new GlobalsFactory(),       // required — the app supplies the concretes
     emitter: new ResponseEmitter(),             // required — the app supplies the concretes
+    logger: LoggerFactory::create(LogChannel::CORE), // optional — the only trace of a failure the error handler cannot see
 );
 $runtime->loop($kernel, maxRequests: 500);
 ```

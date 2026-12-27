@@ -20,7 +20,7 @@ final class WaffleRuntime implements RuntimeInterface
     public function __construct(
         GlobalsFactoryInterface $globalsFactory,   // required — wired by the app bootstrap
         ResponseEmitterInterface $emitter,         // required — wired by the app bootstrap
-        ?LoggerInterface $logger = null,           // optional PSR-3 logger: reports a failed emit or terminate()
+        ?LoggerInterface $logger = null,           // optional PSR-3 logger: reports every failure the runtime contains
     );
 
     public function loop(KernelInterface $kernel, int $maxRequests = 500): void;
@@ -29,7 +29,7 @@ final class WaffleRuntime implements RuntimeInterface
 
 The runtime contains **no concrete framework dependencies at all** — it depends only on `contracts` interfaces (`GlobalsFactoryInterface`, `ResponseEmitterInterface`, `KernelInterface`), so `runtime` requires only `waffle-commons/contracts`. The concrete `GlobalsFactory` / `ResponseEmitter` (from `http`) are injected by the application bootstrap.
 
-> **STAB-01 (Beta-1):** the application-side `AppKernelFactory` no longer holds a `public static GlobalsFactory $globalsFactory` — that static persisted across worker requests and made cross-request contamination possible. The factory and emitter are instead **injected per process** at the bootstrap; the canonical call from `public/index.php` is `new WaffleRuntime(new GlobalsFactory(), new ResponseEmitter())`.
+> **STAB-01 (Beta-1):** the application-side `AppKernelFactory` no longer holds a `public static GlobalsFactory $globalsFactory` — that static persisted across worker requests and made cross-request contamination possible. The factory and emitter are instead **injected per process** at the bootstrap; the canonical call from `public/index.php` is `new WaffleRuntime(new GlobalsFactory(), new ResponseEmitter(), $logger)`.
 
 ## `loop()` semantics
 
@@ -45,7 +45,7 @@ The runtime contains **no concrete framework dependencies at all** — it depend
      run here, after the client holds the response. Under another SAPI the response is complete only when the script
      ends, after `terminate()`.
 
-   A request the factory refuses is answered with a last-resort `400`, and a kernel that throws with a last-resort `500`; neither propagates.
+   A malformed request is answered with a last-resort `400`; any other failure to build the request, and a kernel that throws, with a last-resort `500`. Neither propagates: see [Failure rules](#failure-rules).
 
    Outside worker mode (another SAPI, or FrankenPHP classic mode) it invokes `$handler` once and returns — see [Worker-mode detection](#worker-mode-detection).
 3. **GC** — every 50 requests, `gc_collect_cycles()` is called to keep long-running worker memory bounded.
@@ -53,8 +53,12 @@ The runtime contains **no concrete framework dependencies at all** — it depend
 
 ### Failure rules
 
+Pass the application's logger as the constructor's third argument: without one (`null`, the default), the failures below that the runtime contains leave no trace.
+
 - **Boot.** A boot failure propagates and no request is served.
-- **Emit and `terminate()`.** Each has its own guard. A throw from `emit()` or from `terminate()` is caught and reported through the optional PSR-3 logger (the constructor's third argument, `null` by default), and the worker keeps serving. `terminate()` therefore still runs after a failed emit.
+- **A malformed request.** When the factory throws `\InvalidArgumentException` (a method that is not a token, for example), the runtime answers `400` and logs a `notice` with the exception's class, file and line. The exception's message stays out of it: it can repeat what the client sent.
+- **A server fault before or outside the error handler.** When the request cannot be built for any other reason, or when `$kernel->handle()` throws (a listener, a middleware outside the error handler), the runtime answers `500` and logs a `critical` entry with the exception.
+- **Emit and `terminate()`.** Each has its own guard. A throw from `emit()` or from `terminate()` is caught and logged at `error`, and the worker keeps serving. `terminate()` therefore still runs after a failed emit.
 - **`reset()`.** A failed `reset()` is not caught: it propagates and ends the worker, because state that could not be released must not reach the next request.
 
 The contract is `RuntimeInterface::loop()` in `contracts`.
@@ -67,8 +71,10 @@ declare(strict_types=1);
 
 use Waffle\Commons\Http\Emitter\ResponseEmitter;
 use Waffle\Commons\Http\Factory\GlobalsFactory;
+use Waffle\Commons\Log\Channel\LogChannel;
 use Waffle\Commons\Runtime\WaffleRuntime;
 use App\Factory\AppKernelFactory;
+use App\Factory\LoggerFactory;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -79,8 +85,10 @@ $kernel = AppKernelFactory::create(
     debug: getenv('APP_DEBUG') === 'true',
 );
 
-// The app wires the concrete http factory + emitter into the agnostic runtime.
-(new WaffleRuntime(new GlobalsFactory(), new ResponseEmitter()))->loop($kernel, maxRequests: 500);
+// The app wires the concrete http factory + emitter into the agnostic runtime, and its logger: the
+// only trace of a failure outside the error handler.
+$runtime = new WaffleRuntime(new GlobalsFactory(), new ResponseEmitter(), LoggerFactory::create(LogChannel::CORE));
+$runtime->loop($kernel, maxRequests: 500);
 ```
 
 ## Worker-mode detection

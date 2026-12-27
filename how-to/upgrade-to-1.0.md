@@ -214,6 +214,12 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
   by default; `0` turns the bound off.
 - **Passkeys need a shared atomic store.** Outside `dev` and `test`, the skeleton refuses to boot with passkeys on a
   cache that is not Redis. Set `waffle.auth.webauthn.enabled: false` for an application without passkeys.
+- **The runtime has a logger.** `public/index.php` passes `LoggerFactory::create(LogChannel::CORE)` as the third
+  argument of `WaffleRuntime`. Without it, a failure outside the error handler (a malformed request, a listener that
+  throws, a failed `terminate()`) leaves no trace.
+- **Event listeners are reset between requests.** `EventListenerDiscovery::discover()` also takes the container and
+  registers each listener there. A listener that keeps state implements `ResettableInterface`; in `dev`, one that does
+  not stops the boot.
 - **The reactive demo is gone**, with the broadcast it demonstrated (section 7).
 
 ## 7. Replace the deprecated symbols
