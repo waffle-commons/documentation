@@ -61,7 +61,7 @@ Every line is a single JSON object — newline-delimited, Monolog-shaped, log-co
 | `datetime` | `new DateTimeImmutable()->format(DateTimeInterface::RFC3339_EXTENDED)` (millisecond precision). |
 | `extra` | Always `[]` — placeholder for future extensibility. |
 
-The record is serialised with `json_encode(JSON_THROW_ON_ERROR \| JSON_UNESCAPED_SLASHES \| JSON_UNESCAPED_UNICODE)`. If encoding fails (recursion, binary data in `context`), the logger never crashes the app: it writes a fallback `critical` record (`"Log Serialization Failed: …"`) instead. During placeholder interpolation, only scalar-castable context values (non-arrays; objects with `__toString()`) are substituted into the message.
+The record is serialised with `json_encode()`, slashes and Unicode left readable. A byte that is not valid UTF-8, in the message or in any context value, becomes `U+FFFD` (since `0.1.0-beta8`). When the context still cannot be encoded (a recursion, a resource, `NAN`, an object whose `jsonSerialize()` throws), the logger does not throw: the record keeps its channel, level, message and date, and its `context` is replaced by one entry, `{"log_error": "Log Serialization Failed: …"}`. During placeholder interpolation, only scalar-castable context values (non-arrays; objects with `__toString()`) are substituted into the message.
 
 ## `LogChannel` — predefined channels
 
