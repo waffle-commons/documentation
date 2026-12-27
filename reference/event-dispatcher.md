@@ -32,7 +32,7 @@ final readonly class EventDispatcher implements EventDispatcherInterface
 Behaviour:
 
 1. Asks the provider for listeners interested in `$event` (PSR-14: class-based dispatch).
-2. Invokes each listener in priority order.
+2. Invokes each listener in the provider's order: those of the event's class, then of its parents, then of its interfaces, each group in priority order.
 3. If the event implements `StoppableEventInterface` and `isPropagationStopped()` returns `true`, iteration halts.
 4. Returns the (possibly mutated) event.
 
@@ -55,7 +55,7 @@ final readonly class AsEventListener
 | Parameter | Meaning |
 | :--- | :--- |
 | `event` | FQCN of the event the listener responds to. `null` lets the listener declare via its method signature instead (`__invoke(MyEvent $event)`): the handler's first parameter must name one event class or interface. |
-| `priority` | Higher runs first (descending sort). Default `0`. |
+| `priority` | Higher runs first, among the listeners of one event type (descending sort). Default `0`. A listener registered on an interface never runs before one registered on the event's class, whatever its priority. |
 | `method` | Class-level attribute only: the handler method. Without it, the handler is `__invoke()`, else the class's only public instance method. |
 
 `ListenerProvider::register(object $listener)` throws `Waffle\Commons\EventDispatcher\Exception\InvalidListenerException` (a `\LogicException`) when an attribute resolves to no single handler or event type (*since `0.1.0-beta8`*; such an attribute was skipped before). `EventDispatcher::dispatch()` throws it too when the provider yields a value that is not callable. See [How to: Use Events](../how-to/events.md#using-attribute-on-a-class).
