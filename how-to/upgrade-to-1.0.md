@@ -249,6 +249,9 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
 - **Event listeners are reset between requests.** `EventListenerDiscovery::discover()` also takes the container and
   registers each listener there. A listener that keeps state implements `ResettableInterface`; in `dev`, one that does
   not stops the boot.
+- **`composer igor` runs `scripts/igor-pinned.sh`**, which checks the auditor's release before it runs it. Copy the
+  script and the `igor` entry of `composer.json` into a project created earlier; the script pins igor-php 0.11, the
+  release beta8 requires.
 - **The reactive demo is gone**, with the broadcast it demonstrated (section 7).
 
 ## 7. Replace the deprecated symbols
@@ -300,6 +303,6 @@ release, keeps working until the end of the major version, and is removed only i
 3. The application boots with `APP_ENV=dev`, where the compliance scan runs, and with your production settings in a
    staging environment, where the boot checks of sections 4 and 6 run.
 4. With `WAFFLE_AOT=1`, the log holds no `falling back to the reflection container` warning.
-5. If you run igor-php (`vendor/bin/igor-php .`), it reports 0 KO.
+5. If your project has the igor-php audit, `composer igor` reports 0 KO.
 
 > *Checked against the `0.1.0-beta8` source of each component, on PHP 8.5.13.*

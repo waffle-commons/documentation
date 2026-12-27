@@ -157,24 +157,23 @@ patterns that break the `ΔM = 0` invariant before they reach a resident worker.
 > Waffle is not Symfony, so that auto-discovery does not apply; Igor still performs its
 > framework-agnostic static mutation / reset / global-access analysis on our source.
 
-**Install (in Docker), like every other gate**
-
-```bash
-docker exec -it -w /waffle-commons/runtime waffle-dev composer require --dev igor-php/igor-php
-```
+**Install.** `composer install` is enough: `igor-php/igor-php` is a development dependency. That package only
+downloads the linter's binary on first use, without checking it, so `composer igor` runs
+`scripts/igor-pinned.sh` instead: it fetches the pinned release once, checks its archive against the SHA-256 the
+script holds, and runs the archive's own binary.
 
 **Run before pushing** — mandatory for any change to memory-sensitive components
 (`runtime`, `container`, `pipeline`):
 
 ```bash
 docker exec -it -w /waffle-commons/runtime waffle-dev composer igor
-# or, locally inside the component root:
+# or, from the component root inside the container, with explicit pass/fail messages:
 ./bin/run-igor.sh
 ```
 
 **Zero baselines.** Per the Mago Purge Protocol, Igor findings are fixed, not
 suppressed — do **not** commit an Igor baseline. Configuration lives in
-`runtime/igor.json`; the full install and violation-resolution guide is
+`runtime/igor.json`; the full set-up and violation-resolution guide is
 `runtime/igor_local_setup.md`.
 
 ## `igor:audit` execution engine

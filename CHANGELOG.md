@@ -62,6 +62,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
     them. The fan-out example of `how-to/defer-post-response-work.md` logs the cause instead of returning it.
   - `how-to/register-and-verify-passkeys.md`, `reference/configuration-keys.md` and the upgrade guide: who may
     register a passkey in the skeleton (`waffle.auth.webauthn.registration`), and what its two Compose files publish.
+  - `reference/runtime.md`, `reference/wfl.md` and `how-to/upgrade-to-1.0.md`: `composer igor` and `wfl igor` run the
+    pinned igor-php release through `scripts/igor-pinned.sh`.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and
