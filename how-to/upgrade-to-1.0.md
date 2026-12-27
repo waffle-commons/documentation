@@ -52,12 +52,11 @@ it:
 
 ## 2. Rebuild the compiled artefacts
 
-An artefact compiled by beta7 does not fit beta8. Rebuild all three wherever you build them (the image build, a
+An artefact compiled by beta7 does not fit beta8. Rebuild both wherever you build them (the image build, a
 deploy step):
 
 ```bash
 php bin/waffle container:compile build/aot/CompiledContainer.php   # the path waffle.paths.compiled_container names
-php bin/waffle route:compile
 php bin/waffle serializer:compile --source=src
 ```
 
@@ -65,8 +64,8 @@ What happens to an artefact that is not rebuilt:
 
 - **The compiled container** declares `get(): mixed`, which beta8's `ContainerInterface::get(): object` refuses. PHP
   stops when it loads the class, and the loader's fallback to the reflection container cannot catch that.
-- **The compiled routes** are in an earlier trie format. The router ignores them and rebuilds its trie from the route
-  list at boot: it works, without the speed-up.
+- **The routes** need nothing. The router reads them from the code at every worker boot, and ignores both what
+  `route:compile` wrote and the `waffle.routes.*` keys earlier versions left in the cache.
 - **The compiled normalizers** have no `serializer-manifest.json`, so the loader leaves the interpreted serializer in
   place and logs a warning.
 
@@ -236,6 +235,7 @@ find them. The most common replacements:
 | waffle's `Waffle\Exception\RouteNotFoundException` | Catch the contract `Routing\Exception\RouteNotFoundExceptionInterface`. |
 | `#[Broadcast]` and the write-hook broadcast (contracts' `Reactive\*`; waffle's `RequestBroadcastBuffer`, `SseBroadcastTransport`, `BroadcastFlushListener`) | Nothing in 1.0: dispatch an explicit event and push server-sent events from its listener. A hub-tested design is planned for 1.1. |
 | `#[Route(arguments: …)]` and routing's `Attribute\Argument` | Remove them: discovery reads the arguments from the method signature. At `1.0.0-RC1`, `arguments:` fails as an unknown named parameter. |
+| `new Router($directory, $cache)` | `new Router($directory)`: the router no longer uses a cache. With a tracer, `new Router($directory, tracer: $tracer)`. |
 | `CsrfTokenManagerInterface::refresh()`, `hasValid()`, `revoke()` | `issue()` for the first two; rotate the signing secret instead of `revoke()`. |
 | contracts' `Http\ServerRequestFactoryInterface` | PSR-17's `Psr\Http\Message\ServerRequestFactoryInterface`. |
 | auth's `WebAuthn\WebAuthnChallengeStoreInterface` | The contract `Auth\WebAuthn\WebAuthnChallengeStoreInterface`. |

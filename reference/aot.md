@@ -3,7 +3,7 @@
 > **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Ahead-of-Time container + route compilation (AOT-01 / AOT-02, RFC-019); write-protected artefacts, trie format 2*
 > **Spans:** `waffle-commons/contracts`, `waffle-commons/console`, `waffle-commons/routing`, `waffle-commons/waffle`.
 
-Build-time Ahead-of-Time compilation for FrankenPHP's resident worker. Two independent artifacts — a reflection-free **compiled container** and a serialised **route trie** — are produced by explicit CLI commands and consumed only when `WAFFLE_AOT=1`, with a transparent reflection fallback on any miss. The compiled container is proven structurally identical to the runtime container by a snapshot test (deep-equal, FQCN-normalised — not instance identity).
+Build-time Ahead-of-Time compilation for FrankenPHP's resident worker. An explicit CLI command writes a reflection-free **compiled container**, which the kernel loads only when `WAFFLE_AOT=1`, with a transparent reflection fallback on any miss. The **route trie** needs no artifact: the router builds it in memory when a worker boots; `route:compile` can export it to a file. The compiled container is proven structurally identical to the runtime container by a snapshot test (deep-equal, FQCN-normalised — not instance identity).
 
 For the architectural reasoning (why a build step, why no fingerprinting), see [Explanation: Ahead-of-Time Compilation](../explanation/aot-compilation.md). To switch it on, see [How to: Enable AOT](../how-to/enable-aot.md).
 
@@ -145,12 +145,9 @@ Each node is a `Waffle\Commons\Routing\Trie\TrieNode` (`final`, `@internal`).
 
 ### Router integration
 
-`Waffle\Commons\Routing\Router` holds a nullable `RouteTrie` (prebuilt at `boot()` or loaded from cache) and, in `resolve()`, prefers it whenever present:
+`Waffle\Commons\Routing\Router` builds its `RouteTrie` in `boot()`, once per worker, from the `#[Route]` attributes under the controller directory, and `resolve()` walks it. The code is the only source of routes (*since `0.1.0-beta8`*): the router reads no cache, so a table left by another build, or written by someone else, changes nothing, and a worker boots with the cache backend down.
 
-- Cache key `waffle.routes.trie` (`TRIE_CACHE_KEY`) — a prebuilt trie array, rehydrated via `RouteTrie::fromArray()` when `isCompatible()` accepts it. An artifact of another format (written by an earlier build) or a malformed one is ignored, and the router rebuilds the trie from the route list: re-run `route:compile` after upgrading.
-- Cache key `waffle.routes.discovered` (`CACHE_KEY`) — the priority-sorted route list, stored as plain arrays (internal `RouteTableCodec`) so a JSON-backed PSR-16 cache can hold it, and rebuilt into `MatchedRoute`s on read (object entries written by earlier builds are still accepted); when only this is cached, the router rebuilds the trie from it (`RouteTrie::build()`).
-- An unreachable cache backend is a miss: when a read or the write throws `CacheBackendUnavailableExceptionInterface`, `boot()` drops anything it read before the failure and discovers the routes (*since `0.1.0-beta7`*).
-- With no trie at all (routes seeded directly without a boot pass), `resolve()` falls back to the sequential matcher — observably equivalent.
+With no trie at all (routes seeded directly without a boot pass), `resolve()` falls back to the sequential matcher — observably equivalent.
 
 ## Route compile command — `Waffle\Commons\Console\Command\RouteCompileCommand`
 
@@ -168,7 +165,7 @@ public function __construct(
 
 Takes the priority-sorted route list from `RouterInterface::getRoutes()` and writes, atomically, a PHP artifact that `return`s the rehydrated payload (`base64_decode` + `unserialize`). The `allowed_classes` list is collected at build time from the payload itself and holds exactly the classes it contains — `MatchedRoute` for a route list; `TrieNode`, `SegmentPlaceholder`, `RoutePattern` and `MatchedRoute` for a format-2 trie — and nothing broader (a payload with no object allows none), so a class a tampered artifact adds stays incomplete. When the optional `$trieCompiler` closure is wired (the app may reference `RouteTrie::build($routes)->toArray()`), the serialised payload is the trie array; otherwise the route list itself is serialised and the router rebuilds the trie at boot — identical behaviour either way (transparency + mandatory fallback).
 
-Default artifact path **`var/cache/routes.trie.php`**, overridable with the positional `artifact-path` argument, which `bin/waffle` honours (*since `0.1.0-beta8`*). Returns `ExitCode::SUCCESS` (`0`), `ExitCode::CONFIG` (`78`) on a write failure, or `ExitCode::FAILURE` (`1`) when discovery throws.
+Default artifact path **`var/cache/routes.trie.php`**, overridable with the positional `artifact-path` argument, which `bin/waffle` honours (*since `0.1.0-beta8`*). No framework code loads this file: the router builds its table from the attributes at boot. Returns `ExitCode::SUCCESS` (`0`), `ExitCode::CONFIG` (`78`) on a write failure, or `ExitCode::FAILURE` (`1`) when discovery throws.
 
 > Perimeter note: `RouteCompileCommand` depends only on the routing **contracts** (`RouterInterface`, `MatchedRoute`), never on the concrete `RouteTrie` — producing the trie array is delegated to the app-wired closure.
 

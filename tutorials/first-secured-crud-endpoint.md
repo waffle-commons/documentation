@@ -20,7 +20,7 @@ Do not start the containers yet — the skeleton expects two backing services we
 
 ## 2. Add the backing services (Redis + MySQL)
 
-The skeleton's `config/app.yaml` configures a **Redis** PSR-16 cache (used by the router) and a **MySQL** database (RFC-022), and `.env` already points at them (`REDIS_DSN=redis://waffle-redis:6379`, `DB_*`). If your `docker-compose.yml` does not already define these services, add them alongside the `php` service:
+The skeleton's `config/app.yaml` configures a **Redis** PSR-16 cache and a **MySQL** database (RFC-022), and `.env` already points at them (`REDIS_DSN=redis://waffle-redis:6379`, `DB_*`). If your `docker-compose.yml` does not already define these services, add them alongside the `php` service:
 
 ```yaml
 # docker-compose.yml (add under `services:`)

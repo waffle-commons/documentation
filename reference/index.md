@@ -8,7 +8,7 @@ Below is the complete index of components shipped in the `waffle-commons` ecosys
 | **Core / Kernel** | `waffle-commons/waffle` | Framework facade — `AbstractKernel`, `ControllerArgumentResolver`, attribute dispatcher. | [core.md](core.md) |
 | **Runtime** | `waffle-commons/runtime` | FrankenPHP worker bootstrap, classic SAPI fallback, `RuntimeInterface`. | [runtime.md](runtime.md) |
 | **HTTP** | `waffle-commons/http` | PSR-7/17 implementation, `GlobalsFactory`, `ResponseEmitter`, trusted-hosts hardening. | [http.md](http.md) |
-| **Routing** | `waffle-commons/routing` | `#[Route]` attribute router with route cache. | [routing.md](routing.md) |
+| **Routing** | `waffle-commons/routing` | `#[Route]` attribute router, O(depth) matching. | [routing.md](routing.md) |
 | **Pipeline** | `waffle-commons/pipeline` | PSR-15 middleware stack and request handler. | [pipeline.md](pipeline.md) |
 | **Security** | `waffle-commons/security` | Fail-closed ABAC engine, `#[Voter]` / `#[PublicAccess]` attributes, stateless HMAC CSRF whose token binds to `auth:<subject>` for an authenticated request or `anon:<session id>` (the `WAFFLE_SID` cookie) for an anonymous one, `AnonymousSessionMiddleware`. | [security.md](security.md) |
 | **Auth** | `waffle-commons/auth` | Universal Authentication Bridge (RFC-021): OAuth2/OIDC + JWT (HS256/RS256, JWKS) + `X-Wfl-Assert-User` gateway assertions + API key/Basic, inbound middleware + outbound PSR-18 `AuthenticatedClient`; fail-closed, resettable `SecurityContext`. | [auth.md](auth.md) |
@@ -16,7 +16,7 @@ Below is the complete index of components shipped in the `waffle-commons` ecosys
 | **HTTP Client** | `waffle-commons/http-client` | PSR-18 cURL client with `CURLOPT_PROTOCOLS` SSRF allowlist (HTTP/HTTPS only). | [http-client.md](http-client.md) |
 | async | `waffle-commons/async` | Fiber-based finish-request task deferral (ASYNC-01, RFC-015): short post-response work drained on `TerminateEvent` under a bounded per-request budget — not a queue. | [async.md](async.md) |
 | **Container** | `waffle-commons/container` | PSR-11 container with autowiring and `ResettableInterface` for worker-mode reset. | [container.md](container.md) |
-| AOT Compilation | `waffle-commons/console` · `waffle-commons/routing` · `waffle-commons/waffle` | Ahead-of-Time build step (AOT-01/AOT-02, RFC-019): `container:compile` emits a graph-identical reflection-free container, `route:compile` a serialised O(depth) `RouteTrie`; opt-in via `WAFFLE_AOT=1` with reflection fallback. | [aot.md](aot.md) |
+| AOT Compilation | `waffle-commons/console` · `waffle-commons/routing` · `waffle-commons/waffle` | Ahead-of-Time build step (AOT-01/AOT-02, RFC-019): `container:compile` emits a graph-identical reflection-free container, opt-in via `WAFFLE_AOT=1` with reflection fallback; `route:compile` exports the O(depth) `RouteTrie`. | [aot.md](aot.md) |
 | **Event Dispatcher** | `waffle-commons/event-dispatcher` | PSR-14 dispatcher and listener provider; `#[AsEventListener]` discovery. | [event-dispatcher.md](event-dispatcher.md) |
 | **Log** | `waffle-commons/log` | PSR-3 `StreamLogger` (JSON, stdout/stderr), `LogChannel` enum-style constants. | [log.md](log.md) |
 | **Cache** | `waffle-commons/cache` | PSR-6 + PSR-16 adapters: `ArrayCache`, `FileCache`, `RedisCache`, with stampede protection. | [cache.md](cache.md) |

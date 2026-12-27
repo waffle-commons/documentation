@@ -1,8 +1,8 @@
 # How to Enable AOT Compilation
 
-Waffle's Ahead-of-Time compilation (AOT-01 / AOT-02, RFC-019) moves container wiring and route discovery out of the request path and into an explicit build step, for sub-millisecond cold starts under FrankenPHP's resident worker. It is **opt-in and transparent**: two CLI commands produce artifacts, one environment flag (`WAFFLE_AOT=1`) tells the kernel to use them, and any miss falls back to the reflection path with a logged warning. With the flag unset — the default and the whole dev experience — nothing changes.
+Waffle's Ahead-of-Time compilation (AOT-01 / AOT-02, RFC-019) moves container wiring out of the request path and into an explicit build step, for faster cold starts under FrankenPHP's resident worker. It is **opt-in and transparent**: `container:compile` writes a compiled container, one environment flag (`WAFFLE_AOT=1`) tells the kernel to use it, and any miss falls back to the reflection path with a logged warning. The router needs no artifact: it builds its route trie when the worker boots, and `route:compile` only exports it. With the flag unset — the default and the whole dev experience — nothing changes.
 
-This recipe wires the two compile commands, builds the artifacts, and switches the fast path on. For the API surface see the [AOT reference](../reference/aot.md); for the reasoning see [Explanation: Ahead-of-Time Compilation](../explanation/aot-compilation.md).
+This recipe wires the two compile commands, builds the container, and switches the fast path on. For the API surface see the [AOT reference](../reference/aot.md); for the reasoning see [Explanation: Ahead-of-Time Compilation](../explanation/aot-compilation.md).
 
 ## 1. Wire the compile commands
 
@@ -19,13 +19,12 @@ $app->add(new ContainerCompileCommand(container: $container));
 // $router has run discovery (RouteDiscoverer/RouteParser) at boot.
 $app->add(new RouteCompileCommand(
     router: $router,
-    // Optional: build the trie array directly. Omit to serialise the route
-    // list — the router rebuilds the trie at boot either way.
+    // Optional: export the trie instead of the route list.
     trieCompiler: static fn(array $routes): array => RouteTrie::build($routes)->toArray(),
 ));
 ```
 
-> The `trieCompiler` closure is optional. Without it, `route:compile` serialises the priority-sorted route list and the `Router` rebuilds the trie at boot — behaviour is identical. The closure only lets you cache the already-built trie so boot skips even the rebuild. `RouteTrie::toArray()` returns the format-2 artifact (`['format' => 2, 'root' => <TrieNode>]`), and `route:compile` lets the generated `unserialize()` rebuild exactly the classes that payload holds. `RouteCompileCommand` depends only on the routing contracts, so the concrete `RouteTrie` reference stays in your application wiring.
+> `route:compile` is an export: the `Router` does not load its file, whatever it holds. Without the `trieCompiler` closure it serialises the priority-sorted route list, with it the trie. `RouteTrie::toArray()` returns the format-2 artifact (`['format' => 2, 'root' => <TrieNode>]`), and `route:compile` lets the generated `unserialize()` rebuild exactly the classes that payload holds. `RouteCompileCommand` depends only on the routing contracts, so the concrete `RouteTrie` reference stays in your application wiring.
 
 ## 2. Build the artifacts
 
@@ -51,7 +50,7 @@ Compiling routes to "var/cache/routes.trie.php"… done (12 route(s)).
 This writes:
 
 - `var/cache/CompiledContainer.php` — the generated `Waffle\Generated\CompiledContainer` class with hardcoded constructor wiring.
-- `var/cache/routes.trie.php` — the serialised route trie (`base64_decode` + `unserialize` on load).
+- `var/cache/routes.trie.php` — the exported route trie (`base64_decode` + `unserialize` when a tool loads it). The router does not read it.
 
 Override the default path with a positional argument, e.g. `php bin/waffle container:compile build/CompiledContainer.php`. Production needs this: see step 4.
 
@@ -70,7 +69,7 @@ WAFFLE_AOT=1
 WAFFLE_AOT=1 frankenphp run
 ```
 
-On the next boot, `Waffle\Factory\CompiledContainerLoader` (invoked from `AbstractKernel::configure()` right after the container is locked) loads `var/cache/CompiledContainer.php`, confirms it implements `CompiledContainerInterface`, and swaps it in for the reflection container. The route trie is loaded from cache independently and used by the `Router` whenever present — it does not require the env flag.
+On the next boot, `Waffle\Factory\CompiledContainerLoader` (invoked from `AbstractKernel::configure()` right after the container is locked) loads `var/cache/CompiledContainer.php`, confirms it implements `CompiledContainerInterface`, and swaps it in for the reflection container. The `Router` builds its route trie in memory at every worker boot, with or without the flag.
 
 ## 4. In production, load the container from a write-protected path
 
@@ -109,14 +108,13 @@ Check the first boot's log: a successful load logs the staleness reminder below;
 The loader does **not** fingerprint the artifact against your code (AOT-04, by design — no brittle invalidation daemon). A stale artifact silently serves an **outdated service graph**. So:
 
 - Every successful AOT load emits a prominent `LoggerInterface::warning()` reminding you that the artifact is not validated against the current code and **must** be regenerated. Treat that warning as a checklist item, not noise.
-- **After every framework upgrade, regenerate both artefacts** (`container:compile`, `route:compile`). The compiled container declares `get(string $id): object` as the container contract does (since 0.1.0-beta8); an artefact compiled before 0.1.0-beta8 declares `get(): mixed`, and loading it is a fatal error, not a fallback to reflection.
-- Make `container:compile` and `route:compile` a **build/deploy step** that runs after every code change — alongside `composer install --no-dev` and OPcache warm-up — never a one-off you forget. If in doubt, delete the artifacts: a missing artifact falls back cleanly to reflection.
+- **After every framework upgrade, regenerate the compiled container.** It declares `get(string $id): object` as the container contract does (since 0.1.0-beta8); an artefact compiled before 0.1.0-beta8 declares `get(): mixed`, and loading it is a fatal error, not a fallback to reflection.
+- Make `container:compile` a **build/deploy step** that runs after every code change — alongside `composer install --no-dev` and OPcache warm-up — never a one-off you forget. If in doubt, delete the artifact: a missing one falls back cleanly to reflection.
 
 ```bash
 # Recommended deploy ordering
 composer install --no-dev --optimize-autoloader
 php bin/waffle container:compile build/aot/CompiledContainer.php   # the path waffle.paths.compiled_container names
-php bin/waffle route:compile
 # … then start the worker with WAFFLE_AOT=1
 ```
 

@@ -143,7 +143,7 @@ When a request is made:
 
 ## Catch-all & priority routing (Beta-1 Phase 3)
 
-The `#[Route]` attribute takes an optional `int $priority = 0`. The router sorts the compiled table by descending priority at boot time and **caches the sorted collection**, so a hot boot pays no sort cost. Higher numbers match first; negative numbers run last.
+The `#[Route]` attribute takes an optional `int $priority = 0`. The router sorts the table by descending priority once, when the worker boots. Higher numbers match first; negative numbers run last.
 
 This unlocks the edge-gateway pattern: a catch-all controller that forwards any URI no other controller claimed to the legacy monolith — without throwing `404`.
 

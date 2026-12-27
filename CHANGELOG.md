@@ -14,7 +14,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ### Added
 - `how-to/upgrade-to-1.0.md`, "How to Upgrade from the Beta Series to 1.0" (DOC-01). It covers the requirements that
-  move (PHP `^8.5.13`, Predis 3, the auth and OTel library floors), the three compiled artefacts to
+  move (PHP `^8.5.13`, Predis 3, the auth and OTel library floors), the two compiled artefacts to
   rebuild, the contract signatures an implementer or a caller follows, and what the boot now checks: the key-material
   rule, the bounded settings, the container lock and the DIAG-02 compliance scan. Then come the behaviour that
   changed, what the beta8 skeleton adds to an application's own code, the deprecations to replace, and the move to
@@ -30,6 +30,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `reference/runtime.md`, `reference/http.md`, `tutorials/quick-start.md` and `how-to/upgrade-to-1.0.md`: the runtime
     answers a malformed request 400 and any other failure 500, and reports what it contains to its logger, which every
     `public/index.php` example now passes.
+  - The routing and AOT pages: the router reads its routes from the code at every worker boot and uses no cache;
+    `route:compile` is an export that no framework code loads, although the pages said `WAFFLE_AOT=1` used it.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

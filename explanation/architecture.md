@@ -51,7 +51,7 @@ The kernel is **event-driven** (PSR-14) around that spine. Lifecycle events allo
 
 ## Ahead-of-Time compilation
 
-The first request a fresh worker serves pays the full bootstrap bill: reflection-based container wiring and `#[Route]` discovery. Both are deterministic per build, so Beta-5 moves them into an explicit build step (RFC-019): `container:compile` emits a reflection-free compiled container proven graph-identical to the runtime one, and `route:compile` serialises an O(depth) route trie. Both artifacts are consulted only when the operator sets `WAFFLE_AOT=1`, and a missing or corrupt artifact degrades to the reflection path with a logged warning — the fast path can only ever be *faster*, never *different*. See [Ahead-of-Time Compilation](aot-compilation.md), and the broader [Performance Strategy](performance.md) it belongs to.
+The first request a fresh worker serves pays the full bootstrap bill: reflection-based container wiring and `#[Route]` discovery. The wiring is deterministic per build, so Beta-5 moves it into an explicit build step (RFC-019): `container:compile` emits a reflection-free compiled container proven graph-identical to the runtime one. Routes are read once per worker, before its first request, into an O(depth) trie. The compiled container is consulted only when the operator sets `WAFFLE_AOT=1`, and a missing or corrupt artifact degrades to the reflection path with a logged warning — the fast path can only ever be *faster*, never *different*. See [Ahead-of-Time Compilation](aot-compilation.md), and the broader [Performance Strategy](performance.md) it belongs to.
 
 ## What holds it together
 

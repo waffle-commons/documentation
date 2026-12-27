@@ -2,7 +2,7 @@
 
 > **Release:** `0.1.0-beta8`
 
-Attribute-driven router. Routes live next to the controller code via the `#[Route]` attribute; the `RouteDiscoverer` scans the configured controller directory at boot time and the compiled table is cached.
+Attribute-driven router. Routes live next to the controller code via the `#[Route]` attribute; the `RouteDiscoverer` scans the configured controller directory once per worker, at boot. The code is the only source of routes: no cache holds them (*since `0.1.0-beta8`*).
 
 ## `#[Route]` attribute — exact signature
 
@@ -142,7 +142,7 @@ Static text between placeholders is `preg_quote`d, so literal dots and dashes in
 
 ## Priority & catch-all routes
 
-Beta-1 Phase 3 introduces the `priority` field on `#[Route]`. Higher values match first; the router sorts the compiled table by descending priority at boot time and caches the sorted collection so subsequent boots skip the sort. The default priority is `0`, so unannotated routes keep their declaration order within a single priority bucket.
+Beta-1 Phase 3 introduces the `priority` field on `#[Route]`. Higher values match first; the router sorts the table by descending priority at boot, once per worker. The default priority is `0`, so unannotated routes keep their declaration order within a single priority bucket.
 
 ```php
 #[Route(path: '/', name: 'app')]
@@ -202,9 +202,9 @@ A genuine `405` (a non-OPTIONS method mismatch) bubbles to the global `ErrorHand
 
 | Class | Responsibility |
 | :--- | :--- |
-| `Waffle\Commons\Routing\Router` | The router entry point. Boots from the container, compiles the route table. `__construct(private(set) string\|false $directory, private readonly ?CacheInterface $cache = null, private readonly TracerInterface $tracer = new NullTracer())`. The `$directory` and `$files` properties are read by nothing and **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`). |
+| `Waffle\Commons\Routing\Router` | The router entry point. Boots from the container, compiles the route table. `__construct(private(set) string\|false $directory, ?CacheInterface $cache = null, private readonly TracerInterface $tracer = new NullTracer())`. The `$cache` argument is not used any more, and the `$directory` and `$files` properties are read by nothing: all three are **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`), so name the tracer: `new Router($directory, tracer: $tracer)`. |
 | `Waffle\Commons\Routing\RouteDiscoverer` | Orchestrates discovery over the controller directory (`waffle.paths.controllers` in `app.yaml`): feeds each FQCN found by `ControllerFinder` through `RouteParser` and aggregates the resulting `MatchedRoute` list. |
-| `Waffle\Commons\Routing\ControllerFinder` | Filesystem traversal of files ending in `.php` (a `.php.bak` is skipped); resolves each file's FQCN via `Waffle\Commons\Utils\Service\ClassParser`. The directory is scanned when `RouteDiscoverer::discover()` runs, so a router booting from the route cache never walks it. `discover()`'s container parameter is unused and **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`). |
+| `Waffle\Commons\Routing\ControllerFinder` | Filesystem traversal of files ending in `.php` (a `.php.bak` is skipped); resolves each file's FQCN via `Waffle\Commons\Utils\Service\ClassParser`. The directory is scanned when `RouteDiscoverer::discover()` runs. `discover()`'s container parameter is unused and **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`). |
 | `Waffle\Commons\Routing\RouteParser` | Reads `#[Route]` attributes via native `ReflectionClass`/`ReflectionMethod` and converts them into `MatchedRoute` DTOs (method-level `priority` overrides the class-level default). |
 | `Waffle\Commons\Routing\Trie\RouteTrie` | AOT fast path (RFC-019): a pre-compiled static/dynamic route trie with `match(string $method, string $path): ?MatchedRoute` and `toArray()` for artifact emission — see [aot.md](aot.md). |
 | `Waffle\Commons\Routing\Trait\RequestTrait` | **Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`:** used by nothing. Its only method, `getPathUri(string $path): array` (`list<string>`), splits a path into segments on `/`. |
