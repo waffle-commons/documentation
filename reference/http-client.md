@@ -34,7 +34,7 @@ final readonly class Client implements ClientInterface, ConcurrentClientInterfac
     public function withTimeouts(TimeoutPolicy $timeouts): self;
 
     /** A copy that sends every request through `$proxy` (a CURLOPT_PROXY URL); '' restores "no proxy". */
-    public function withProxy(string $proxy): self;
+    public function withProxy(#[\SensitiveParameter] string $proxy): self;
 
     public function sendRequest(RequestInterface $request): ResponseInterface;
 
@@ -48,7 +48,7 @@ final readonly class Client implements ClientInterface, ConcurrentClientInterfac
 }
 ```
 
-`sendRequest()` wraps every transfer in a CLIENT span and injects W3C trace context onto the outbound request (no-op with the default `NullTracer`/`NullTextMapPropagator`). The concurrent surface comes from `Waffle\Commons\Contracts\HttpClient\ConcurrentClientInterface`: `sendRequests()` drives several transfers on the shared multi handle at once, and `promise()` returns a lazy `PromiseInterface` (`state()`, `then()`, `catch()`, `wait(): ResponseInterface`). `settleRequests()` (`SettlingClientInterface`, *added in `0.1.0-beta7`*) runs the same concurrent batch but throws nothing: each request ends with its response or the exception its transfer failed with — what the resilience decorators below need.
+`sendRequest()` wraps every transfer in a CLIENT span and injects W3C trace context onto the outbound request (no-op with the default `NullTracer`/`NullTextMapPropagator`). The span's `url.full` holds the scheme, host, port and path, and the names of the query's parameters (`?token=…`): never the user-info nor a query value, since a trace leaves the process (*since `0.1.0-beta8`*). The concurrent surface comes from `Waffle\Commons\Contracts\HttpClient\ConcurrentClientInterface`: `sendRequests()` drives several transfers on the shared multi handle at once, and `promise()` returns a lazy `PromiseInterface` (`state()`, `then()`, `catch()`, `wait(): ResponseInterface`). `settleRequests()` (`SettlingClientInterface`, *added in `0.1.0-beta7`*) runs the same concurrent batch but throws nothing: each request ends with its response or the exception its transfer failed with — what the resilience decorators below need.
 
 **Timeouts** (*`0.1.0-beta7`, NET-02*) come from a private `TimeoutPolicy`, `new TimeoutPolicy()` (1 s connect, 10 s total) unless `withTimeouts()` returns a copy with another one. `withTimeouts()` uses PHP 8.5's `clone($this, ['timeouts' => $timeouts])`, so a `readonly` client gets a modified copy without a mutable property. The `CONNECT_TIMEOUT_MS` / `TIMEOUT_MS` constants keep the former ceilings' values, but the client no longer reads them: they are `#[\Deprecated]` since `0.1.0-beta8` (the native attribute applies to class constants since PHP 8.4, and reading one raises an `E_USER_DEPRECATED` notice), and removed in `1.0.0-RC1`. Use `TimeoutPolicy::DEFAULT_CONNECT_MS` and `DEFAULT_TOTAL_MS`.
 
