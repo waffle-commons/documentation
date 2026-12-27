@@ -75,12 +75,20 @@ only, just before the routing middleware — the skeleton's `ApiDocsFactory::reg
 use Waffle\Commons\OpenApi\Middleware\ApiDocsMiddleware;
 
 if ($debug && class_exists(ApiDocsMiddleware::class)) {
-    $stack->add(new ApiDocsMiddleware($router, $responseFactory, $streamFactory, 'Orders API', '1.4.0'));
+    $stack->add(new ApiDocsMiddleware(
+        $router,
+        $responseFactory,
+        $streamFactory,
+        'Orders API',
+        '1.4.0',
+        enabled: $debug,
+    ));
 }
 ```
 
-Production refuses debug mode, so there `/_docs` reaches the router and answers 404. Never mount it outside debug: the
-document lists every route, including those a voter protects.
+The middleware answers nothing unless `enabled` is true (*since `0.1.0-beta8`*). Production refuses debug mode, so there
+`/_docs` reaches the router and answers 404. Never mount it outside debug: the document lists every route, including
+those a voter protects.
 
 ## 5. Keep it current
 

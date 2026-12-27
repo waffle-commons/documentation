@@ -182,8 +182,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
   now describe the surface as deprecated, and no page links to the removed ones.
 
 ### Fixed
-- `reference/openapi.md`: `ApiDocsMiddleware`'s constructor lists `$generator` and `$enabled` (default true), and the
-  page says to pass `enabled: $debug`, as the skeleton does.
+- `reference/openapi.md`, the OpenAPI how-to and the upgrade guide: `ApiDocsMiddleware`'s constructor lists
+  `$generator` and `$enabled` (default false), and every example passes `enabled: $debug`, as the skeleton does.
 
 ## [0.1.0-beta7] — 2026-11
 

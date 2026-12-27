@@ -189,7 +189,7 @@ These run without an error but behave differently. §8.3 of `BC-POLICY.md` has t
 - **The queue.** `acknowledge()` and `release()` return false for a delivery another worker already settled, and
   `queue:work` reports it as settled elsewhere.
 - **The kernel's environment** comes from the `waffle.env` configuration key, then `APP_ENV`, then `prod`.
-- **The API documentation route.** `ApiDocsMiddleware` takes an `enabled` flag that defaults to true: pass
+- **The API documentation route.** `ApiDocsMiddleware` answers nothing until it is enabled: pass
   `enabled: $debug` ([OpenAPI reference](../reference/openapi.md)).
 - **Error responses.** Every 401 carries a `WWW-Authenticate` challenge, while a voter's denial of an anonymous caller
   stays 403. The 422 title is `Unprocessable Content`. The rate limiter's 429 and 503 bodies are complete
