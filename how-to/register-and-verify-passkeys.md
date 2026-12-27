@@ -183,9 +183,10 @@ server-side against an opaque, single-use `ceremony_id`:
 | any route | the assertion JSON, with `X-Wfl-Webauthn-Ceremony: <ceremony_id>` | the request runs authenticated as the passkey's user handle |
 
 Its stores live in Redis when `waffle.cache.adapter` is `redis` (atomic commands, under
-`waffle.auth.webauthn.redis_prefix`), with a compare-and-set counter. On the `file` or `array` cache they fall back to
-the PSR-16 cache, which `dev` and `test` accept with a warning; **any other environment refuses to boot with passkeys
-on a non-Redis cache**. An application without passkeys sets `waffle.auth.webauthn.enabled: false`: no ceremony route,
+`waffle.auth.webauthn.redis_prefix`), with a compare-and-set counter. With the `file` adapter they fall back to the
+PSR-16 cache; with `array`, which is emptied at the end of each request, to a `file` cache of their own under
+`var/cache/passkeys`. `dev` and `test` accept both with a warning; **any other environment refuses to boot with
+passkeys on a non-Redis cache**. An application without passkeys sets `waffle.auth.webauthn.enabled: false`: no ceremony route,
 store or authenticator is wired, and production boots on any cache adapter. See
 [Configuration Keys](../reference/configuration-keys.md#universal-authentication-bridge--rfc-021).
 
