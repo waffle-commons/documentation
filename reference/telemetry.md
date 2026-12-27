@@ -234,6 +234,8 @@ public function __construct(
 
 `get()` judges hit vs miss with `has()` (so the stored value is never captured into a `mixed` local), incrementing `waffle_cache_hits_total` or `waffle_cache_misses_total`; every other PSR-16 operation delegates untouched. Stateless.
 
+It implements `ResettableInterface`, because the container resets the services it holds and it holds the decorator: `reset()` forwards to the inner cache when that one is resettable. The `array` adapter is therefore emptied at the end of each request behind the decorator too; `file` and `redis` keep their entries (see [cache](cache.md#adapters)).
+
 ## Repository instrumentation — `Waffle\Commons\Telemetry\Repository\TracingRepositoryDecorator`
 
 `final readonly` decorator over any RFC-022 `RepositoryInterface<T>`, emitting a `waffle.db.query` `SpanKind::Client` span around each read (`find`, `findOne`, `stream`).
