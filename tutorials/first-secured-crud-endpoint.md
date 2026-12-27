@@ -26,11 +26,9 @@ The skeleton's `config/app.yaml` configures a **Redis** PSR-16 cache and a **MyS
 # docker-compose.yml (add under `services:`)
   waffle-redis:
     image: redis:7-alpine
-    container_name: waffle-redis
 
   waffle-mysql:
     image: mysql:8.4
-    container_name: waffle-mysql
     environment:
       MYSQL_DATABASE: waffle
       MYSQL_USER: waffle
@@ -139,7 +137,7 @@ namespace App\Dto;
 
 use Waffle\Commons\Contracts\Attribute\Dto;
 use Waffle\Commons\Utils\Assert;
-use Waffle\Exception\ValidationException;
+use Waffle\Commons\Utils\Exception\ValidationException;
 
 #[Dto]
 final class NoteInput
@@ -370,7 +368,7 @@ curl -sk -X POST https://localhost/notes \
   -d '{"title":"   ","body":"Hello."}'
 ```
 
-**Expected result:** an RFC 7807 `422 Unprocessable Entity` whose detail is your hook's message — thrown by the DTO, rendered by the error handler.
+**Expected result:** an RFC 7807 `422 Unprocessable Content` whose detail is your hook's message — thrown by the DTO, rendered by the error handler.
 
 ## 9. CSRF: prove the request came from your client
 

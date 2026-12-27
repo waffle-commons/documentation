@@ -93,7 +93,7 @@ The renderer produces:
 ```json
 {
   "type":     "about:blank",
-  "title":    "Unprocessable Entity",
+  "title":    "Unprocessable Content",
   "status":   422,
   "detail":   "Invalid email format.",
   "instance": "/register",
@@ -105,7 +105,7 @@ The `field` key is added automatically when the exception implements `Validation
 
 ### DTO Property Hook failures (Beta-1 Phase 3)
 
-When a controller parameter is typed with a `#[Dto]`-marked class, `ControllerArgumentResolver` hydrates it from the parsed PSR-7 body and calls the constructor. Two layers turn bad input into a unified `Waffle\Exception\ValidationException` (422) before the middleware pipeline ever sees it:
+When a controller parameter is typed with a `#[Dto]`-marked class, `ControllerArgumentResolver` hydrates it from the parsed PSR-7 body and calls the constructor. Two layers turn bad input into a unified `Waffle\Commons\Utils\Exception\ValidationException` (422) before the middleware pipeline ever sees it:
 
 **1. Type pre-validation (before construction).** Each body value is checked against the constructor parameter's declared type by `assertAssignable()` — scalars (`int`, `float`, `string`, `bool`, `array`), unions, and nullability. A mismatch (e.g. the body sends a string where the DTO declares `int $age`) becomes a field-level `422` carrying the offending `field` and **no** `previous` chain. This is why a native `\TypeError` can never be thrown by construction — the framework deliberately never catches `\Error` subclasses.
 
@@ -120,7 +120,7 @@ Because both layers resolve to a `ValidationException`, the `JsonErrorRenderer` 
 
 ```php
 use Waffle\Commons\Contracts\Attribute\Dto;
-use Waffle\Exception\ValidationException;
+use Waffle\Commons\Utils\Exception\ValidationException;
 
 #[Dto]
 final class CreateUserDto

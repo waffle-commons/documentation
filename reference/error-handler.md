@@ -1,6 +1,6 @@
 # Error Handler Reference (`waffle-commons/error-handler`)
 
-> **Release:** `0.1.0-beta6`
+> **Release:** `0.1.0-beta8`
 > **PSR Compliance:** PSR-15 (`MiddlewareInterface`), produces RFC 7807 ("Problem Details for HTTP APIs") responses.
 
 RFC 7807 JSON error rendering plus the PSR-15 middleware that ties exceptions to it. The outermost layer of the canonical pipeline — it catches every `Throwable` thrown downstream and converts it into a structured, security-aware response.
@@ -49,6 +49,7 @@ new JsonErrorRenderer(
 
 - `Content-Type: application/problem+json` per RFC 7807.
 - For a `MethodNotAllowedExceptionInterface`, an RFC 7231 `Allow` header is added listing the allowed methods (e.g. `Allow: GET, HEAD, OPTIONS, POST`); it is omitted only when the list is empty.
+- For an `AuthenticationChallengeExceptionInterface`, a `WWW-Authenticate` header carries the scheme's challenge (RFC 9110 §11.6.1, *since `0.1.0-beta8`*). A challenge that is empty or holds a line break is not sent.
 - `field` is added only when the exception implements `ValidationExceptionInterface` and returns a non-null `getField()`.
 - In production (`$debug === false`), `detail` is **masked to the status title for every exception** (LEAK-03) except an allow-list of client-safe types — `ValidationExceptionInterface`, `RouteNotFoundExceptionInterface`, `MethodNotAllowedExceptionInterface` — whose real message is always surfaced. A `403 SecurityException` therefore never leaks the controller FQCN/method in production (the `detail` in the example above appears only in debug).
 - In debug, the body additionally carries `trace` (array of frames), `file`, `line`.
@@ -71,8 +72,9 @@ Behaviour:
 
 1. Calls `$handler->handle($request)`.
 2. On `Throwable`, renders the error with `$renderer->render($e, $request)` first, then logs it at a severity that follows the rendered status, and returns the rendered response:
-   - **5xx** — `critical`, with the exception class, status, full trace, file/line, and request method + URI in the context (OBS-02: the trace is logged only, never serialised into the client response).
-   - **4xx** — `notice`, with the same context minus the trace. A client error is an expected event; logging it at `critical` with a trace would let any client grow the log at will.
+   - **5xx** — `critical`, with the exception class, status, full trace, file/line, the causes it wraps (`previous`: class, message, file and line of at most five), and the request's method and target in the context (OBS-02: the trace is logged only, never serialised into the client response).
+   - **4xx** — `notice`, with the same context minus the trace, and only the class of each cause. A client error is an expected event; logging it at `critical` with a trace would let any client grow the log at will.
+   - **The target** is the path and the names of the query's parameters, never their values, which may hold a token ([`LoggedRequestTarget`](utils.md), *since `0.1.0-beta8`*).
    - **Renderer failure** — if the renderer itself throws, the original exception is still logged at `critical` (status `500`) before the rendering failure propagates.
 3. Returns the downstream response untouched on success.
 
@@ -89,10 +91,15 @@ The middleware is **prepended** to the stack so it wraps everything. See the [pi
 | `403` | Forbidden |
 | `404` | Not Found |
 | `405` | Method Not Allowed |
-| `422` | Unprocessable Entity |
+| `413` | Content Too Large |
+| `422` | Unprocessable Content |
+| `429` | Too Many Requests |
 | `500` | Internal Server Error |
+| `503` | Service Unavailable |
 
-Any unmapped status falls through to a generic `'Unknown Error'`.
+The map holds every registered 4xx and 5xx status, 506 (`Variant Also Negotiates`) and 510 (`Not Extended`)
+included; 422 was titled `Unprocessable Entity` before `0.1.0-beta8`. A status outside it is titled `Client Error`
+below 500 and `Server Error` from there. A client tells errors apart by `status`, never by `title`.
 
 ## Worker-mode safety
 

@@ -140,8 +140,8 @@ key material once hex or base64 is decoded, at least 10 distinct bytes, no repea
   half-open trials, and a window and a cool-down up to 3 600 s. Out of range, they throw `\InvalidArgumentException`.
 - A queue name keeps to letters, digits, `.`, `_` and `-`, at most 200, and `failed` is reserved
   (`InvalidQueueNameException`; `queue:work --queue` exits 64).
-- pipeline's `TrustedHostMiddleware` refuses an empty list when it is built with `allowEmpty: false`; the parameter
-  defaults to true. The skeleton passes false outside `dev` and `test`.
+- pipeline's `TrustedHostMiddleware` refuses an empty list (`InvalidTrustedHostsException`). Pass `allowEmpty: true`
+  where the check must stay off, in development and tests.
 
 **Routes and listeners:**
 
@@ -177,11 +177,19 @@ These run without an error but behave differently. §8.3 of `BC-POLICY.md` has t
 - **Outbound calls are guarded.** The http-client's SSRF guard is on by default: pass `ssrfGuard: null` to turn it
   off, or an `SsrfGuard` with an allow-list for private upstreams. Proxy settings from the environment are ignored:
   use `Client::withProxy()`. The circuit breaker counts a transport failure or a 502, 503 or 504; a 500 is the
-  upstream answering, so it counts as a success. A numeric IPv4 shorthand host such as `127.1` is refused.
+  upstream answering, so it counts as a success.
+- **A numeric host is an IPv4 address only as a dotted quad.** `Uri` refuses a shorthand such as `127.1` or
+  `2130706433` with an `\InvalidArgumentException`, and so does an outbound call. A `Host` header that holds one
+  leaves the request without a host, which `TrustedHostMiddleware` answers with a 400.
 - **A posted JSON body is decoded up to 1 MiB and 64 levels**, before the pipeline runs. A longer or deeper one is left
   unparsed, and a `#[Dto]` parameter then answers 413 or 400; a malformed one answers 400, where the built-in hydration
   answered 422. Raise the limits with `new GlobalsFactory(maxJsonBytes: …, maxJsonDepth: …)` in `public/index.php`, and
   the serializer's `JsonCodec` with them ([HTTP reference](../reference/http.md)).
+- **Compiled normalizers must be out of the worker's reach.** `CompiledNormalizerLoader` no longer loads a build the
+  worker can write: it logs why, and the interpreted normalizers serve. Compile at image build, as root, and run the
+  worker as another user. In development, pass `requireWriteProtected: false`.
+- **`Router::$routes` is read-only from outside.** Code that filled it, a test for instance, boots the router on a
+  directory of controllers.
 - **Passkeys run in a top-level page.** A registration or a login in an iframe that is not same-origin with the
   page around it is refused ([WebAuthn reference](../reference/webauthn.md)).
 - **Console exit codes.** A usage error or an unknown command exits 64. `security:audit` and
@@ -192,8 +200,10 @@ These run without an error but behave differently. §8.3 of `BC-POLICY.md` has t
 - **The API documentation route.** `ApiDocsMiddleware` answers nothing until it is enabled: pass
   `enabled: $debug` ([OpenAPI reference](../reference/openapi.md)).
 - **Error responses.** Every 401 carries a `WWW-Authenticate` challenge, while a voter's denial of an anonymous caller
-  stays 403. The 422 title is `Unprocessable Content`. The rate limiter's 429 and 503 bodies are complete
-  `application/problem+json` documents.
+  stays 403. The 422 title is `Unprocessable Content`, and `Response` uses RFC 9110's reason phrases for 413 and 422.
+  The rate limiter's 429 and 503 bodies are complete `application/problem+json` documents.
+- **A refused scrape looks like an unknown path.** `MetricsMiddleware` no longer answers a 404 of its own: the
+  application answers, with its 404 or its catch-all page. A scraper that gets that page sent a wrong token.
 
 ## 6. Bring your own code up to the beta8 skeleton
 
@@ -227,6 +237,12 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
   by default; `0` turns the bound off.
 - **Passkeys need a shared atomic store.** Outside `dev` and `test`, the skeleton refuses to boot with passkeys on a
   cache that is not Redis. Set `waffle.auth.webauthn.enabled: false` for an application without passkeys.
+- **Passkey registration is closed outside `dev` and `test`** until `waffle.auth.webauthn.registration` says who may
+  register: `authenticated` for a signed-in account, or `open`. The registration routes moved to
+  `WebAuthnRegistrationController`, with the same paths ([passkeys how-to](register-and-verify-passkeys.md#6-try-it-in-the-skeleton)).
+- **The development stack listens on `127.0.0.1`.** Set `HTTP_BIND_ADDRESS` in `.env` to reach it from another machine.
+- **The production stack fixes no image or container name.** Compose names them after the project, so two projects
+  share a host: a script that named the container uses `docker compose exec php` instead.
 - **The runtime has a logger.** `public/index.php` passes `LoggerFactory::create(LogChannel::CORE)` as the third
   argument of `WaffleRuntime`. Without it, a failure outside the error handler (a malformed request, a listener that
   throws, a failed `terminate()`) leaves no trace.
@@ -238,8 +254,8 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
 ## 7. Replace the deprecated symbols
 
 What beta8 deprecates keeps working until `1.0.0-RC1` removes it. PHP emits an `E_USER_DEPRECATED` message for each
-call of a method or function, and each read of a constant, marked `#[\Deprecated]`: run your tests with PHPUnit's
-`--display-deprecations` to list them. Classes, interfaces, properties and attributes carry a `@deprecated` docblock
+call of a method or function, each read of a constant and each class that uses a trait marked `#[\Deprecated]`: run
+your tests with PHPUnit's `--display-deprecations` to list them. Classes, interfaces, properties and attributes carry a `@deprecated` docblock
 instead, which PHP never reports: search your code for them, or let a static analyser that reads `@deprecated`
 find them. The most common replacements:
 
@@ -260,6 +276,9 @@ find them. The most common replacements:
 | console's `ArgvInput::bindArgumentNames()` | `InputInterface::withArgumentNames()`, which returns a bound copy. |
 | `SecurityExceptionInterface::serialize()`, waffle's `WaffleException::serialize()` | `getMessage()` and `getCode()`, plus `getPrevious()` for the chain. |
 | config's handling of the unprefixed `DEBUG` variable | `APP_DEBUG`. |
+| async's `InvalidBudgetException::budget()` | Its `$budget` property. |
+| runtime's `ProcessAuditRunner::openProcess()` | Override `startProcess()`: the runner no longer calls the former. |
+| config's `Trait\ParserTrait`, routing's `Trait\RequestTrait`, telemetry's `Support\Coerce` | Nothing: the framework does not use them. Keep a copy if your code does. |
 
 `BC-POLICY.md` lists every one of them: §8.1 for contracts, §8.2 for the components.
 

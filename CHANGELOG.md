@@ -47,6 +47,21 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `reference/http.md`, `reference/utils.md` (`RequestBodyError`, `LoggedRequestTarget`), `reference/core.md`,
     `reference/testing.md`, `how-to/serialize-dtos.md` and the upgrade guide: a posted JSON body is decoded up to 1 MiB
     and 64 levels, and one past that, or malformed, answers 413 or 400.
+  - The defaults decided on 5 December are now in the code, and the pages follow: `reference/pipeline.md` and
+    `tutorials/quick-start.md` (`TrustedHostMiddleware` refuses an empty list unless told otherwise),
+    `reference/serializer.md` and `how-to/serialize-dtos.md` (`requireWriteProtected` is true by default),
+    `reference/telemetry.md`, the metrics how-to, the observability explanation and the first-async tutorial (a
+    refused scrape goes on to the application), `reference/security.md` and the rate-limit how-to (complete problem
+    documents), `reference/error-handler.md` (now stamped `0.1.0-beta8`: also the `WWW-Authenticate` challenge and
+    what a log entry records), `how-to/error-handling.md`, `how-to/validate-input.md` and the CRUD tutorial (RFC 9110
+    titles), `reference/http.md` and `reference/utils.md` (`NumericHost`, reason phrases),
+    `reference/routing.md` (`Router::$routes` is read-only), `reference/console.md` (exit 1 on findings, what each
+    maker writes) and the upgrade guide.
+  - Every example that throws a validation failure uses utils' `ValidationException`; four still threw waffle's
+    deprecated copy. The controllers in the examples carry the class-level `#[Route]` without which discovery skips
+    them. The fan-out example of `how-to/defer-post-response-work.md` logs the cause instead of returning it.
+  - `how-to/register-and-verify-passkeys.md`, `reference/configuration-keys.md` and the upgrade guide: who may
+    register a passkey in the skeleton (`waffle.auth.webauthn.registration`), and what its two Compose files publish.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

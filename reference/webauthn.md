@@ -108,7 +108,7 @@ public function startAuthentication(string $userHandle): AssertionOptionsInterfa
 
 ### `Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnRegistrationStoreInterface`
 
-The registration twin of the [challenge store](#challenge-store--wafflecommonsauthwebauthnwebauthnchallengestoreinterface),
+The registration twin of the [challenge store](#challenge-store--wafflecommonscontractsauthwebauthnwebauthnchallengestoreinterface),
 app-provided:
 
 ```php

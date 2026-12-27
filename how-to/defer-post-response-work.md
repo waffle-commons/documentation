@@ -134,10 +134,14 @@ The *concurrency* half of RFC-015 is separate — it lives in `waffle-commons/ht
 ```php
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Message\RequestFactoryInterface;
+use Psr\Log\LoggerInterface;
 use Waffle\Commons\Contracts\HttpClient\ConcurrentClientInterface;
 
-public function fanOut(ConcurrentClientInterface $client, RequestFactoryInterface $requests): ResponseInterface
-{
+public function fanOut(
+    ConcurrentClientInterface $client,
+    RequestFactoryInterface $requests,
+    LoggerInterface $logger,
+): ResponseInterface {
     $batch = [];
     foreach (['http://svc-a/health', 'http://svc-b/health', 'http://svc-c/health'] as $url) {
         $batch[$url] = $requests->createRequest(Routing::METHOD_GET, $url);
@@ -147,7 +151,10 @@ public function fanOut(ConcurrentClientInterface $client, RequestFactoryInterfac
         // One shared multi-handle loop; keys preserved 1:1; fail-fast on any error.
         $responses = $client->sendRequests($batch);
     } catch (ClientExceptionInterface $error) {
-        return $this->jsonResponse(['ok' => false, 'reason' => $error->getMessage()], status: 502);
+        // The cause goes to the log: its message can name an internal host.
+        $logger->warning('Fan-out failed.', ['exception' => $error]);
+
+        return $this->jsonResponse(['ok' => false, 'reason' => 'An upstream service did not answer.'], status: 502);
     }
 
     $statuses = [];

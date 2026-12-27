@@ -117,7 +117,7 @@ Three rules keep this honest:
 - **Isolation.** A task that throws is logged and skipped — siblings still run, and nothing reaches the client (the response is long gone).
 - **Reset.** The runner is request-scoped and `Resettable`: the kernel empties it between worker iterations, so deferred work never bleeds from one request into the next.
 
-## 5. Scrape `/waffle-metrics` — and meet a fail-closed 404
+## 5. Scrape `/waffle-metrics` — and meet a closed door
 
 The skeleton also wires `waffle-commons/telemetry`: an SDK-free Prometheus endpoint served by `MetricsMiddleware` at the very front of the pipeline. Try it from your host machine:
 
@@ -125,7 +125,7 @@ The skeleton also wires `waffle-commons/telemetry`: an SDK-free Prometheus endpo
 curl -sk https://localhost/waffle-metrics
 ```
 
-**Expected result: HTTP `404`.** Not `401` — the endpoint is **fail-closed**: a scrape is served only with the configured bearer token or from an exact address listed in `waffle.telemetry.metrics.allowed_ips`; anything else gets a `404` so an unauthorized caller cannot even confirm the endpoint exists. The skeleton configures neither, so out of the box nobody can scrape, not even from inside the container.
+**Expected result: no metrics.** You get the answer of the skeleton's catch-all route, `{"gateway":"Waffle","intercepted_path":"/waffle-metrics",…}`, exactly as for a path nobody declared: ask for `https://localhost/nothing-here` and compare. The endpoint is **fail-closed**: a scrape is served only with the configured bearer token or from an exact address listed in `waffle.telemetry.metrics.allowed_ips`; any other request goes on to the application, so an unauthorized caller cannot even tell the endpoint exists. The skeleton configures neither, so out of the box nobody can scrape, not even from inside the container.
 
 Give yourself a token. Generate one:
 
@@ -187,12 +187,12 @@ waffle:
 
 It only helps a scraper that reaches the worker directly. A request carrying a proxy-forwarding header (`X-Forwarded-For`, `Forwarded`, …) is never granted by its address, and a proxy that adds no such header makes every client look like the proxy: behind one, use the token and leave the list empty.
 
-**Expected result:** `200` with the metrics text for the token or a listed address — and still `404` for everyone else.
+**Expected result:** the metrics text for the token or a listed address — and still the answer of an unknown path for everyone else.
 
 ## What you built
 
 - A `DeferredTaskInterface` task and a handler that defers it — response in milliseconds, work done after the flush, verified in the logs.
-- A working Prometheus scrape of `/waffle-metrics`, including its fail-closed `404` posture from outside.
+- A working Prometheus scrape of `/waffle-metrics`, which looks like any unknown path from outside.
 - A first operator's reading of the memory and GC gauges — and the observed `ΔM = 0` flat-memory behaviour of a resident worker.
 
 ## Where to go next

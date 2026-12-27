@@ -1,6 +1,6 @@
 # How to Serialize DTOs
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *JSON ↔ `#[Dto]` at the HTTP boundary, compiled for production (API-02, RFC-016)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *JSON ↔ `#[Dto]` at the HTTP boundary, compiled for production (API-02, RFC-016)*
 
 This guide hands JSON request bodies and responses to `waffle-commons/serializer`: registered once, it hydrates every
 `#[Dto]` controller parameter and writes every `#[Dto]` a controller returns, reflection-free in production. Every
@@ -13,30 +13,33 @@ class named here is in the [serializer reference](../reference/serializer.md).
 ## 1. Register the serializer
 
 Build it in your kernel factory and put it on the container under the contract. The kernel uses it as soon as the
-container holds a `DtoSerializerInterface`; without one, its built-in reflection hydration serves. This is the
-workspace's factory method:
+container holds a `DtoSerializerInterface`; without one, its built-in reflection hydration serves. This is what the
+workspace's factory does:
 
 ```php
 use Waffle\Commons\Contracts\Serializer\DtoSerializerInterface;
 use Waffle\Commons\Serializer\Normalizer\CompiledNormalizerLoader;
 use Waffle\Commons\Serializer\Serializer;
 
-public static function buildSerializer(string $root, LoggerInterface $logger): Serializer
+public static function buildSerializer(string $root, LoggerInterface $logger, string $env): Serializer
 {
     return new Serializer(
         new CompiledNormalizerLoader(
             directory: $root . '/' . CompiledNormalizerLoader::DEFAULT_DIRECTORY,
             logger: $logger,
+            requireWriteProtected: !in_array($env, ['dev', 'test'], true),
         )->load(),
     );
 }
 
 // where the other services are set:
-$container->set(DtoSerializerInterface::class, self::buildSerializer($root, $logger));
+$container->set(DtoSerializerInterface::class, self::buildSerializer($root, $logger, $env));
 ```
 
 `new CompiledNormalizerLoader(…)->load()` uses PHP 8.4's `new` without wrapping parentheses. The loader returns the
-compiled normalizers when `WAFFLE_AOT=1` and they exist, the interpreted ones otherwise (step 4). Reuse the same
+compiled normalizers when `WAFFLE_AOT=1` and they exist, the interpreted ones otherwise (step 4). It refuses a build
+the worker can write, unless `requireWriteProtected` is false: keep that for `dev` and `test`, where one user
+compiles and serves. Reuse the same
 serializer anywhere else that needs one, such as the queue's envelope codec.
 
 ## 2. Write the DTOs
@@ -47,7 +50,7 @@ cannot be `readonly`, the class is `final class` with `public private(set)` prop
 ```php
 use Waffle\Commons\Contracts\Attribute\Dto;
 use Waffle\Commons\Contracts\Attribute\ListOf;
-use Waffle\Exception\ValidationException; // waffle-commons/waffle, as in the skeleton's HelloInput
+use Waffle\Commons\Utils\Exception\ValidationException; // as in the skeleton's HelloInput
 
 #[Dto]
 final class OrderInput
@@ -125,7 +128,8 @@ Then, in the image build, after the application code is copied:
 php bin/waffle serializer:compile --source=src   # the workspace keeps its code in app/: --source=app
 ```
 
-and run the application with `WAFFLE_AOT=1`. The files land in `var/cache/serializer`. A DTO the build missed still
+and run the application with `WAFFLE_AOT=1`, as a user that cannot write those files: outside `dev` and `test` the
+loader of step 1 refuses a build the worker can write. The files land in `var/cache/serializer`. A DTO the build missed still
 works, through the interpreted fallback, and a missing or broken build falls back entirely, with a log line saying why.
 The build is not checked against the code at run time: **re-run the command after any change to a DTO**, as for
 `container:compile` ([How to Enable AOT](enable-aot.md)).

@@ -196,7 +196,7 @@ final readonly class CompiledNormalizerLoader
         private string $index = NormalizerCompiler::DEFAULT_INDEX,
         private LoggerInterface $logger = new NullLogger(),
         private NormalizerProviderInterface $interpreted = new ShapeNormalizerProvider(),
-        private bool $requireWriteProtected = false,
+        private bool $requireWriteProtected = true,
     ) {}
 
     public function load(): NormalizerProviderInterface;
@@ -211,11 +211,12 @@ rewrite it too. So compile at build time into a directory the running workers ca
 it; the default `var/cache/serializer` is writable by the workers in the skeleton's production image, so override
 `--output` there. The command creates a missing directory with mode 0755; it leaves an existing one as it is.
 
-`requireWriteProtected` (*since `0.1.0-beta8`*, off by default) makes the loader enforce that rule: a build that the
+`requireWriteProtected` (*since `0.1.0-beta8`*, on by default) makes the loader enforce that rule: a build that the
 running process can write (the directory, the manifest or a listed file), or that is group- or world-writable, is
-refused with a log line, and the interpreted provider serves instead. Turn it on outside development
-(`requireWriteProtected: !in_array($env, ['dev', 'test'], true)`, as the kernel does for the compiled container), with the build compiled at image build into a directory the worker user cannot write; a worker
-running as root can write every file, so it never loads a protected build. A manifest larger than
+refused with a log line, and the interpreted provider serves instead. Compile at image build, into a directory the
+worker user cannot write; a worker running as root can write every file, so it never loads a protected build. In
+development, where one user compiles and serves, turn it off
+(`requireWriteProtected: !in_array($env, ['dev', 'test'], true)`, as the kernel does for the compiled container). A manifest larger than
 `MAX_MANIFEST_BYTES` is not read, and the build is not loaded.
 
 `CompiledNormalizerLoader::load()` returns the compiled index when `WAFFLE_AOT=1` and the generated files load, backed

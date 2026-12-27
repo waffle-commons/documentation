@@ -44,6 +44,7 @@ Add the contracts' attributes where a summary, a tag or an error response is mis
 ```php
 use Waffle\Commons\Contracts\OpenApi\Attribute as OA;
 
+#[Route(path: '/', name: 'app')]
 #[OA\Operation(tags: ['orders'])]                        // on the class: the default for every route
 final class OrderController
 {

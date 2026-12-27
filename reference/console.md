@@ -34,8 +34,8 @@ final class ConsoleApplication implements ConsoleApplicationInterface
 | :--- | :--- | :--- |
 | `Waffle\Commons\Console\Command\CacheClearCommand` | `cache:clear` | Flushes the configured `CacheInterface` backend. |
 | `Waffle\Commons\Console\Command\RouteListCommand` | `route:list` | Renders the compiled route table. |
-| `Waffle\Commons\Console\Command\SecurityAuditCommand` | `security:audit` | Walks every registered route and prints its `#[Voter]` / CSRF coverage; exits non-zero when any route is unguarded. |
-| `Waffle\Commons\Console\Command\SensitiveComparisonAuditCommand` | `security:compare-audit` | *Added in Beta-4 (SEC-03).* Scans source (via `SensitiveComparisonScanner`, a `token_get_all` pass) for naive `===`/`!==` on secret/token/HMAC/signature operands that must use `hash_equals()`; returns a non-zero exit on findings. Also exposed monorepo-wide as `wfl compare-audit`. |
+| `Waffle\Commons\Console\Command\SecurityAuditCommand` | `security:audit` | Walks every registered route and prints its `#[Voter]` / CSRF coverage; exits `1` when a route is not covered. |
+| `Waffle\Commons\Console\Command\SensitiveComparisonAuditCommand` | `security:compare-audit` | *Added in Beta-4 (SEC-03).* Scans source (via `SensitiveComparisonScanner`, a `token_get_all` pass) for naive `===`/`!==` on secret/token/HMAC/signature operands that must use `hash_equals()`; exits `1` on findings. Also exposed monorepo-wide as `wfl compare-audit`. |
 | `Waffle\Commons\Console\Command\MigrateCommand` | `db:migrate` | Applies pending SQL migrations through `waffle-commons/data`'s `MigrationRunnerInterface`, prints applied versions, then resets the connection pool. See [data.md](data.md) and [How to: Database Migrations](../how-to/database-migrations.md). |
 | `Waffle\Commons\Console\Command\MigrationStatusCommand` | `db:status` | *Added in `0.1.0-beta7` (OPS-03).* Lists every version found on disk or in the migration log — `applied`, `pending` or `missing` — with its application time and whether it has a down script, then a count per status. Never runs a migration script. See [§ Migration commands](#migration-commands). |
 | `Waffle\Commons\Console\Command\MigrationRollbackCommand` | `db:rollback` | *Added in `0.1.0-beta7` (OPS-03).* `db:rollback [--steps=N]` reverts the N most recent versions (1 by default), highest first, through their `.down.sql` scripts; the runner checks every target before it reverts any. See [§ Migration commands](#migration-commands). |
@@ -76,14 +76,14 @@ Scaffolding generators under `Waffle\Commons\Console\Maker\Command\…`. Every m
 
 | Command | Generates |
 | :--- | :--- |
-| `make:controller` | An immutable controller extending `BaseController` (`--route=`, `--priority=`). |
+| `make:controller` | An immutable controller extending `BaseController`, with `#[Route]` on the class and on its `index()` action (`--route=`, `--priority=`). `BlogPostController` names its routes `blog_post_…`. The action answers 403 until it declares who may call it, with `#[Voter]` or `#[PublicAccess]`. |
 | `make:dto` | A `final` DTO with promoted properties + PHP 8.5 validation `set` hooks (`field:type` positionals; a field given without a type is a `string`, and `mixed` is refused as a usage error — the same rules apply to `make:entity`). |
 | `make:entity` | *Added in Beta-3.* An immutable RFC-022 persistence entity with property-hook validation — the shape `PropertyHookHydrator` hydrates into (`field:type` positionals). |
-| `make:repository` | *Added in Beta-3.* A stateless repository composing the worker-safe `SQLRepository` **plus** its `DataMapperInterface` mapper pair (`--table=`, `--identity=`, `field:type` positionals; entity expected in the sibling `Entity` namespace — scaffold it first with `make:entity`). |
+| `make:repository` | *Added in Beta-3.* A stateless repository composing the worker-safe `SQLRepository` **plus** its `DataMapperInterface` mapper pair. It takes the relational pool, and compiles for the dialect its `DIALECT` constant names: MySQL as written, so set it to your database's (`--table=`, `--identity=`, `field:type` positionals; entity expected in the sibling `Entity` namespace — scaffold it first with `make:entity`). |
 | `make:middleware` | A PSR-15 middleware. |
 | `make:voter` | An ABAC security voter (fail-closed: `decide()` returns `false` by default). |
 | `make:command` | A console command class (`--command-name=`). |
-| `make:http-client` | A secure PSR-18 HTTP client wrapper (`--base-uri=`). |
+| `make:http-client` | A wrapper around the injected PSR-18 client, which holds the SSRF guard, the timeouts and the retries (`--base-uri=`). |
 | `make:event-pair` | A coordinated PSR-14 event (`…Event extends AbstractStoppableEvent`) + `#[AsEventListener]` listener pair. |
 | `make:migration` | *Added in `0.1.0-beta7` (OPS-03).* `make:migration <Name> [--target=<migrations directory>]` writes `Version<YYYYMMDD><NN>_<Name>.sql` and its `.down.sql`, both comments only (the runner refuses a script without a statement, so an unedited file is never logged). The date comes from the injected PSR-20 clock; `NN` is the day's next free number, `01` to `99`. Unlike the other makers it writes into the migrations directory, not `src/`: `public function __construct(private ClockInterface $clock, private string $migrationsPath = 'migrations')`, a relative path resolving against the working directory as the runner resolves it. SQL is not PHP, so it is written through `writeTextFile()` — the same atomic write, without the `php -l` check. |
 

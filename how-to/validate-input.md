@@ -103,7 +103,7 @@ curl -k -X POST https://localhost/register \
 ```json
 {
   "type":   "about:blank",
-  "title":  "Unprocessable Entity",
+  "title":  "Unprocessable Content",
   "status": 422,
   "detail": "\"not-an-email\" is not a valid email address."
 }
@@ -112,7 +112,7 @@ curl -k -X POST https://localhost/register \
 ## Notes
 
 - **Custom messages.** Every assertion takes an optional trailing message: `Assert::email($value, 'Use your work e-mail.')`.
-- **The `field` key.** `Assert` checks are *value-level*, so the 422 payload has no `field` (the assertion doesn't know the property name). When you need it, throw `Waffle\Exception\ValidationException` with `field:` from a full hook — see [Quick Start §4](../tutorials/quick-start.md) and [How-To: Error Handling](error-handling.md).
+- **The `field` key.** `Assert` checks are *value-level*, so the 422 payload has no `field` (the assertion doesn't know the property name). When you need it, throw `Waffle\Commons\Utils\Exception\ValidationException` with `field:` from a full hook — see [Quick Start §4](../tutorials/quick-start.md) and [How-To: Error Handling](error-handling.md).
 - **Worker-safe.** `Assert` holds no state; it is safe to call under FrankenPHP worker mode (verified by `composer igor`).
 
 This recipe ships as a runnable demo in the skeleton (`src/Dto/RegistrationInput.php` + `POST /register`). For the full method list, see [Utils Reference → `Assert`](../reference/utils.md#assert--input-validation--cleansing).

@@ -19,6 +19,7 @@ namespace App\Controller;
 use Waffle\Commons\Contracts\Routing\Attribute\Route;
 use Waffle\Core\BaseController;
 
+#[Route(path: '/', name: 'app')]
 final class BlogController extends BaseController
 {
     #[Route(path: '/blog', name: 'blog_list')]
@@ -28,6 +29,10 @@ final class BlogController extends BaseController
     }
 }
 ```
+
+**The class carries `#[Route]` too.** Discovery skips a class without it, whatever its methods declare: no error, and
+no route. With `path: '/'` it adds nothing to the paths of its methods; its `name` is the first part of each route's
+name (here `app_blog_list`).
 
 ## Route Parameters
 
@@ -60,7 +65,7 @@ The matched values are on the request as `$request->getAttribute(Constant::ATTR_
 
 ## Route Prefixes
 
-You can also apply the `#[Route]` attribute to the **Class** itself to define a prefix for all methods within that controller.
+The `#[Route]` of the **class** is also a prefix for every method of the controller.
 
 ```php
 #[Route(path: '/api/v1', name: 'api')]
@@ -112,6 +117,7 @@ public function create(): ResponseInterface
 use Waffle\Commons\Contracts\Routing\Attribute\Route;
 use Waffle\Commons\Contracts\Routing\Constant as Routing;
 
+#[Route(path: '/', name: 'app')]
 final class ArticleController extends BaseController
 {
     // Matches GET /articles (Fetch list)

@@ -1,6 +1,6 @@
 # Utils Reference (`waffle-commons/utils`)
 
-> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; New: the key-material rule (`KeyMaterial`), the shared codecs and error capture (`Base64Url`, `DefaultPort`, `ErrorCapture`), CIDR parsing (`Assert::parseCidr()`)
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; New: the key-material rule (`KeyMaterial`), the shared codecs and error capture (`Base64Url`, `DefaultPort`, `ErrorCapture`), CIDR parsing (`Assert::parseCidr()`), the numeric host rule (`NumericHost`)
 
 Pure-function helper services used across the ecosystem. No I/O. No state across calls. The package is the ecosystem's lightweight standard library — small enough that every consumer can require it without bloat.
 
@@ -18,6 +18,7 @@ Pure-function helper services used across the ecosystem. No I/O. No state across
 | `Waffle\Commons\Utils\Security\KeyMaterial` | The one rule for a configured secret (an HMAC or signing key), applied by auth, security, pipeline, telemetry and queue (*since `0.1.0-beta8`*). See [below](#keymaterial--the-rule-for-a-configured-secret). |
 | `Waffle\Commons\Utils\Codec\Base64Url` | Unpadded base64url (RFC 4648 §5), strict decode; the one copy the token, cookie and signed-wire paths share (*since `0.1.0-beta8`*). See [below](#base64url--unpadded-base64url). |
 | `Waffle\Commons\Utils\Http\DefaultPort` | The one table of a URI scheme's default port (*since `0.1.0-beta8`*). See [below](#defaultport--a-schemes-default-port). |
+| `Waffle\Commons\Utils\Http\NumericHost` | Tells a dotted-quad IPv4 address from the numeric spellings a resolver would turn into one (*since `0.1.0-beta8`*). See [below](#numerichost--a-number-that-is-not-an-address). |
 | `Waffle\Commons\Utils\Http\LoggedRequestTarget` | What a log line records of a request's target: its path and its query's names, never a value (*since `0.1.0-beta8`*). |
 | `Waffle\Commons\Utils\Http\RequestBodyError` | How a request says that its body was not decoded (*since `0.1.0-beta8`*). See [below](#requestbodyerror--a-body-that-was-not-decoded). |
 | `Waffle\Commons\Utils\Error\ErrorCapture` | Runs a call with its warnings and notices kept quiet, without `@`, and returns the last one (*since `0.1.0-beta8`*). See [below](#errorcapture--warnings-without-). |
@@ -164,9 +165,9 @@ Every assertion throws `Waffle\Commons\Utils\Exception\ValidationException`, whi
 
 - a plain `catch (\InvalidArgumentException $e)` works;
 - the `JsonErrorRenderer` recognises the interface and emits an **RFC 7807 HTTP 422**;
-- the code defaults to `422`, matching `Waffle\Exception\ValidationException`.
+- the code is `422`. waffle's and runtime's own `ValidationException` classes are deprecated in its favour.
 
-`Assert` checks are *value-level*, so the thrown exception's `getField()` is `null` — the assertion does not know the property name. When you need the `field` key populated in the 422 payload, throw `Waffle\Exception\ValidationException` with `field:` yourself inside a full hook. See [How-To: Validate & Cleanse Input](../how-to/validate-input.md).
+`Assert` checks are *value-level*, so the thrown exception's `getField()` is `null` — the assertion does not know the property name. When you need the `field` key populated in the 422 payload, throw it with `field:` yourself inside a full hook. See [How-To: Validate & Cleanse Input](../how-to/validate-input.md).
 
 ### Worker-mode safety (`Assert`)
 
@@ -468,6 +469,24 @@ final readonly class DefaultPort
 `of()` and `isDefault()` read the full table (the schemes a PSR-7 URI omits the port for); `web()` answers only for
 the two schemes an HTTP client or server speaks.
 
+## `NumericHost` — a number that is not an address
+
+*Since `0.1.0-beta8`.* `Waffle\Commons\Utils\Http\NumericHost` (`utils/src/Http/NumericHost.php`) holds one rule: a
+host whose last label is a number is an IPv4 address only as a dotted quad. A resolver also accepts `127.1`,
+`2130706433`, `017700000001` and `0x7f000001`, which all reach `127.0.0.1` although no address rule has seen that
+address. `waffle-commons/http` applies it to a `Uri` and to the `Host` header, `waffle-commons/http-client` to each
+outbound target.
+
+```php
+final readonly class NumericHost
+{
+    /** True for a numeric host that is not a dotted-quad IPv4 address, a trailing dot included. */
+    public static function isShorthand(string $host): bool;
+}
+```
+
+`isShorthand('10.0.0.1')`, `isShorthand('example.com')` and `isShorthand('[::1]')` are false.
+
 ## `RequestBodyError` — a body that was not decoded
 
 *Since `0.1.0-beta8`.* `Waffle\Commons\Utils\Http\RequestBodyError` (`utils/src/Http/RequestBodyError.php`) names the
@@ -533,11 +552,11 @@ if (!$created && !is_dir($directory)) {
 
 ## Worker-mode safety
 
-The three `Service\*` classes are `final readonly` with no constructor parameters and no instance state; `Assert` and its traits declare no properties at all and expose only `static` methods. Either way nothing survives a request — safe to share across worker requests, and in fact intended to be reused. `DtoShapeReader` is `final readonly` with no state and reflects on every call; `SystemClock`'s only field is its readonly time zone, and every `now()` reads the time again. `KeyMaterial`, `Base64Url`, `DefaultPort`, `LoggedRequestTarget` and `ErrorCapture` are `final readonly` classes of static methods with no properties, and `RequestBodyError` holds constants only; `ErrorCapture`'s handler lives only for the duration of one `run()`.
+The three `Service\*` classes are `final readonly` with no constructor parameters and no instance state; `Assert` and its traits declare no properties at all and expose only `static` methods. Either way nothing survives a request — safe to share across worker requests, and in fact intended to be reused. `DtoShapeReader` is `final readonly` with no state and reflects on every call; `SystemClock`'s only field is its readonly time zone, and every `now()` reads the time again. `KeyMaterial`, `Base64Url`, `DefaultPort`, `NumericHost`, `LoggedRequestTarget` and `ErrorCapture` are `final readonly` classes of static methods with no properties, and `RequestBodyError` holds constants only; `ErrorCapture`'s handler lives only for the duration of one `run()`.
 
 ## What's deliberately *not* here
 
-- **HTTP helpers** — those live in `waffle-commons/http`. `DefaultPort`, `LoggedRequestTarget` and `RequestBodyError` are the exceptions: rules and names several components must agree on, with no message handling.
+- **HTTP helpers** — those live in `waffle-commons/http`. `DefaultPort`, `NumericHost`, `LoggedRequestTarget` and `RequestBodyError` are the exceptions: rules and names several components must agree on, with no message handling.
 - **Generic string / array manipulation** — PHP's standard library plus a recent runtime makes it unnecessary. (Input *validation & cleansing* is the deliberate exception — see [`Assert`](#assert--input-validation--cleansing).)
 - **Container interaction** — DI is `waffle-commons/container`'s job.
 - **Logging** — `waffle-commons/log`.

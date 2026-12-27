@@ -172,8 +172,9 @@ Every one of these is an `AuthExceptionInterface`, so a single `catch (AuthExcep
 
 ## 6. Try it in the skeleton
 
-The skeleton ships the three ceremonies as a demo (`App\Controller\WebAuthnController`), each with options kept
-server-side against an opaque, single-use `ceremony_id`:
+The skeleton ships the ceremonies as a demo: `App\Controller\WebAuthnRegistrationController` registers a passkey,
+`App\Controller\WebAuthnController` starts a login. Each keeps its options server-side against an opaque, single-use
+`ceremony_id`:
 
 | Route | Request | Response |
 |---|---|---|
@@ -181,6 +182,19 @@ server-side against an opaque, single-use `ceremony_id`:
 | `POST /webauthn/register-finish` | the attestation JSON, with `X-Wfl-Webauthn-Registration: <ceremony_id>` | `201 {"credential_id", "user_handle"}` |
 | `POST /webauthn/assert-start` | — | `{"ceremony_id", "challenge", "publicKey", "note"}`: pass `publicKey` to `navigator.credentials.get()` |
 | any route | the assertion JSON, with `X-Wfl-Webauthn-Ceremony: <ceremony_id>` | the request runs authenticated as the passkey's user handle |
+
+**Who may register is a setting**, `waffle.auth.webauthn.registration`, because a public registration route lets anyone
+create accounts and fill your store:
+
+| Value | Who registers | For whom | Default in |
+|---|---|---|---|
+| `open` | anyone | a new random user handle; the credential lives for one day | `dev`, `test` |
+| `authenticated` | a signed-in account (`401` without one) | the account itself: its verified subject is the user handle, and only it can finish the registration it started | — |
+| `disabled` | nobody: the two routes do not exist | — | every other environment |
+
+So a production deployment registers nobody until you choose. Set `authenticated` when your users add a passkey to
+an account they already have; for an application whose first sign-up is a passkey, write your own registration, with
+the invitation, e-mail proof or rate limit your accounts need. Any other value refuses the boot.
 
 Its stores live in Redis when `waffle.cache.adapter` is `redis` (atomic commands, under
 `waffle.auth.webauthn.redis_prefix`), with a compare-and-set counter. With the `file` adapter they fall back to the

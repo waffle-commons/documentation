@@ -107,6 +107,7 @@ For endpoints that genuinely require no authorization (health probes, login form
 use Waffle\Commons\Contracts\Security\Attribute\PublicAccess;
 use Waffle\Commons\Contracts\Routing\Attribute\Route;
 
+#[Route(path: '/', name: 'app')]
 final class HealthController
 {
     #[Route(path: '/health', name: 'health')]

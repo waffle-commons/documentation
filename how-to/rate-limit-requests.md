@@ -195,7 +195,7 @@ Every enforced response carries `RateLimit-Limit`, `RateLimit-Remaining` and `Ra
 bucket answers `429` with `Retry-After` and an RFC 7807 body:
 
 ```json
-{"title":"Too Many Requests","status":429}
+{"type":"about:blank","title":"Too Many Requests","status":429,"detail":"Too Many Requests","instance":"/"}
 ```
 
 On the skeleton's own dev stack, the 122nd request of a minute got that `429` with `Retry-After: 1` (the

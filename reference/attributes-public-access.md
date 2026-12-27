@@ -40,6 +40,7 @@ The implication: **adding any `#[Voter]` overrides `#[PublicAccess]` on the same
 use Waffle\Commons\Contracts\Security\Attribute\PublicAccess;
 use Waffle\Commons\Contracts\Routing\Attribute\Route;
 
+#[Route(path: '/', name: 'app')]
 final class HealthController
 {
     #[Route(path: '/health', name: 'health')]
@@ -51,10 +52,12 @@ final class HealthController
 ### Public-facing controller with one protected action (class-level + override)
 
 ```php
+use Waffle\Commons\Contracts\Routing\Attribute\Route;
 use Waffle\Commons\Contracts\Security\Attribute\PublicAccess;
 use Waffle\Commons\Contracts\Security\Attribute\Voter;
 use App\Security\Voter\AdminOnly;
 
+#[Route(path: '/', name: 'app')]
 #[PublicAccess]
 final class StatusController
 {

@@ -92,6 +92,9 @@ public function getRoutes(): array;
 
 `matchRequest()` throws `MethodNotAllowedExceptionInterface` when routes match the path but none accepts the request method. `boot()` is deprecated since 0.1.0-beta8, removed in 1.0.0-RC1: nothing boots a router through the contract and no implementation reads the container; boot the concrete router through its own `boot()`.
 
+`Router::$routes` holds the same list. It is read-only from outside (`public private(set)`, *since `0.1.0-beta8`*): routes
+come from `boot()` only, and a test that needs some boots the router on a directory of controllers.
+
 `matchRequest()` returns `null` when no route matches — `CoreRoutingMiddleware` converts that to the concrete `Waffle\Commons\Contracts\Routing\Exception\RouteNotFoundException` (rendered as RFC 7807 `404` by the error handler).
 
 ### `MatchedRoute` DTO
@@ -207,7 +210,7 @@ A genuine `405` (a non-OPTIONS method mismatch) bubbles to the global `ErrorHand
 | `Waffle\Commons\Routing\ControllerFinder` | Filesystem traversal of files ending in `.php` (a `.php.bak` is skipped); resolves each file's FQCN via `Waffle\Commons\Utils\Service\ClassParser`. The directory is scanned when `RouteDiscoverer::discover()` runs. `discover()`'s container parameter is unused and **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`). |
 | `Waffle\Commons\Routing\RouteParser` | Reads `#[Route]` attributes via native `ReflectionClass`/`ReflectionMethod` and converts them into `MatchedRoute` DTOs (method-level `priority` overrides the class-level default). |
 | `Waffle\Commons\Routing\Trie\RouteTrie` | AOT fast path (RFC-019): a pre-compiled static/dynamic route trie with `match(string $method, string $path): ?MatchedRoute` and `toArray()` for artifact emission — see [aot.md](aot.md). |
-| `Waffle\Commons\Routing\Trait\RequestTrait` | **Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`:** used by nothing. Its only method, `getPathUri(string $path): array` (`list<string>`), splits a path into segments on `/`. |
+| `Waffle\Commons\Routing\Trait\RequestTrait` | **Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`:** used by nothing. PHP reports it when a class that uses it loads. Its only method, `getPathUri(string $path): array` (`list<string>`), splits a path into segments on `/`. |
 
 ## Configuration
 

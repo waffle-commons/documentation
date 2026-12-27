@@ -17,6 +17,14 @@ Strict, immutable PSR-7/17 implementation tuned for FrankenPHP worker mode. No s
 | `Waffle\Commons\Http\UploadedFile` | `Psr\Http\Message\UploadedFileInterface` |
 | `Waffle\Commons\Http\Abstract\AbstractMessage` | Shared base for `Request` / `ServerRequest` / `Response`. |
 
+`Uri` refuses a numeric host that is not a dotted-quad IPv4 address (`127.1`, `2130706433`, `0x7f000001`) with an
+`\InvalidArgumentException`: a resolver would read it as an address no rule has seen (utils'
+[`NumericHost`](utils.md#numerichost--a-number-that-is-not-an-address), *since `0.1.0-beta8`*). A `Host` header that
+holds one leaves the request without a host, which `TrustedHostMiddleware` refuses with a `400`.
+
+`Response` gives each status its RFC 9110 reason phrase, `Content Too Large` for 413 and `Unprocessable Content` for
+422 (*since `0.1.0-beta8`*), unless you pass one.
+
 ## Factories (PSR-17)
 
 | Factory | Method |

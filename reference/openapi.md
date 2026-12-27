@@ -153,6 +153,7 @@ with `Exception\InvalidAttributeException`, which names the method. The componen
 ```php
 use Waffle\Commons\Contracts\OpenApi\Attribute as OA;
 
+#[Route('/', name: 'app')]
 #[OA\Operation(tags: ['users'])]
 final class UserController
 {

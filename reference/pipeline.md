@@ -69,18 +69,19 @@ final readonly class TrustedHostMiddleware implements MiddlewareInterface
 {
     /**
      * @param list<string> $trustedHosts Exact host strings; matched case-insensitively.
-     * @param bool         $allowEmpty   False refuses a list that holds no host (production).
+     * @param bool         $allowEmpty   True accepts a list that holds no host, which disables the check.
      *
-     * @throws InvalidTrustedHostsException When `$allowEmpty` is false and no entry names a host.
+     * @throws InvalidTrustedHostsException When no entry names a host and `$allowEmpty` is false.
      */
-    public function __construct(array $trustedHosts, bool $allowEmpty = true);
+    public function __construct(array $trustedHosts, bool $allowEmpty = false);
 }
 ```
 
 Compares `$request->getUri()->getHost()` (PSR-7 returns it lowercased, without the port) against the configured
-allowlist (lowercased at construction). An empty allowlist disables the check, a development convenience; production
-wiring passes `allowEmpty: false`, so an empty list (or one holding only blank entries) stops the boot with
-`Waffle\Commons\Pipeline\Exception\InvalidTrustedHostsException` instead of silently disabling the check.
+allowlist (lowercased at construction). An empty allowlist, or one holding only blank entries, would disable the
+check, so it stops the boot with `Waffle\Commons\Pipeline\Exception\InvalidTrustedHostsException`. Pass
+`allowEmpty: true`, in development and tests only, to run without the check (*since `0.1.0-beta8`; an empty list was
+accepted before*).
 
 A missing or untrusted Host raises `Waffle\Commons\Pipeline\Exception\UntrustedHostException`, which the error
 handler renders as an RFC 7807 `400`:
@@ -276,5 +277,5 @@ $response = $handler->handle($request);
 
 This is the minimal Beta-1 order. The template apps now mount more around it, with `SecureHeadersMiddleware` the
 outermost so the error handler's responses carry its headers too, and the metrics, probe-bucket and probe middleware
-ahead of `TrustedHostMiddleware`: see [the probe ordering](#wafflecommonspipelinemiddlewareprobemiddleware). Outside
-`dev` and `test`, they build `TrustedHostMiddleware` with `allowEmpty: false`.
+ahead of `TrustedHostMiddleware`: see [the probe ordering](#wafflecommonspipelinemiddlewareprobemiddleware). They
+pass `allowEmpty: true` to `TrustedHostMiddleware` in `dev` and `test` only.

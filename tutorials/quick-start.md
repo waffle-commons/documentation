@@ -39,6 +39,9 @@ use Waffle\Commons\Contracts\Routing\Attribute\Route;
 use Waffle\Commons\Contracts\Security\Attribute\PublicAccess;
 use Waffle\Core\BaseController;
 
+// The class carries #[Route] too (a path prefix and a name prefix): without it,
+// discovery skips the controller and none of its routes exists.
+#[Route(path: '/', name: 'app')]
 final class HelloController extends BaseController
 {
     // Authorization is FAIL-CLOSED: an action carrying no #[Voter] is denied
@@ -82,7 +85,7 @@ declare(strict_types=1);
 namespace App\Dto;
 
 use Waffle\Commons\Contracts\Attribute\Dto;
-use Waffle\Exception\ValidationException;
+use Waffle\Commons\Utils\Exception\ValidationException;
 
 #[Dto]
 final class HelloInput
@@ -148,14 +151,14 @@ curl -k -X POST https://localhost/greet \
 ```json
 {
   "type":     "about:blank",
-  "title":    "Unprocessable Entity",
+  "title":    "Unprocessable Content",
   "status":   422,
   "detail":   "Field \"name\" must be a non-empty, alphabetic string.",
   "instance": "/greet"
 }
 ```
 
-A plain `\InvalidArgumentException` thrown from a hook is automatically unified to a `422`; throw a `Waffle\Exception\ValidationException` instead when you want the `field` key populated in the payload. See [How-To: Error Handling](../how-to/error-handling.md) for the complete mapping.
+A plain `\InvalidArgumentException` thrown from a hook is automatically unified to a `422`; throw a `Waffle\Commons\Utils\Exception\ValidationException` instead when you want the `field` key populated in the payload. See [How-To: Error Handling](../how-to/error-handling.md) for the complete mapping.
 
 ### Reusable checks with `Assert`
 
@@ -266,8 +269,8 @@ final class AppKernelFactory
         // an `Allow` header instead of dispatching a controller.
         $stack = (new MiddlewareStack())
             ->add(new ErrorHandlerMiddleware($renderer, $logger))
-            // allowEmpty: false outside dev and test — an empty list then refuses the boot
-            // instead of disabling the Host check.
+            // An empty list would disable the Host check, so it refuses the boot; allowEmpty
+            // accepts one, in dev and test only.
             ->add(new TrustedHostMiddleware(
                 $config->getArray('waffle.trusted_hosts', []) ?? [],
                 allowEmpty: in_array($env, ['dev', 'test'], true),

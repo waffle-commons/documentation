@@ -68,7 +68,7 @@ $stack->add(middleware: new MetricsMiddleware(
 ));
 ```
 
-`/waffle-metrics` is **fail-closed**: a scrape is served only when it presents `Authorization: Bearer <token>` (constant-time `hash_equals`) **or** comes from an exact `REMOTE_ADDR` in `$allowedIps`. Anything else gets a `404`, so the endpoint's existence is never confirmed to an unauthorised caller. With `null` and `[]`, nobody can scrape, the local host included. A bearer token that is presented and refused is logged and counted, so an alert on `waffle_metrics_auth_denials_total` shows someone guessing it.
+`/waffle-metrics` is **fail-closed**: a scrape is served only when it presents `Authorization: Bearer <token>` (constant-time `hash_equals`) **or** comes from an exact `REMOTE_ADDR` in `$allowedIps`. Anything else goes on to your application, which answers it as any path it does not know, so the endpoint's existence is never confirmed to an unauthorised caller. If the answer to your scrape is your 404 or your catch-all page, the token or the address was refused. With `null` and `[]`, nobody can scrape, the local host included. A bearer token that is presented and refused is logged and counted, so an alert on `waffle_metrics_auth_denials_total` shows someone guessing it.
 
 The middleware holds the token to utils' key-material rule (`KeyMaterial::isStrong()` with
 `MetricsMiddleware::MIN_TOKEN_BYTES`, 32): a weaker one throws `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException`

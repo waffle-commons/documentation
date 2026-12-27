@@ -210,11 +210,12 @@ final readonly class RateLimitMiddleware implements MiddlewareInterface
   `waffle_ratelimit_denials_total{mode}` (`limit` or `storage_closed`; labelled by mode only).
 - **Allowed:** the handler runs, and an enforced decision adds `RateLimit-Limit`, `RateLimit-Remaining` and
   `RateLimit-Reset`.
-- **Empty bucket:** `429`, `Content-Type: application/problem+json`, `Retry-After`, body
-  `{"title":"Too Many Requests","status":429}` — the handler never runs.
-- **Storage outage under `StorageFailureMode::Closed`:** `503`, body
-  `{"title":"Service Unavailable","status":503}`. Under `Open` the handler runs and no `RateLimit-*` header
-  is sent (the counts are unknown).
+- **Empty bucket:** `429`, `Content-Type: application/problem+json`, `Retry-After` — the handler never runs.
+- **Storage outage under `StorageFailureMode::Closed`:** `503`, the same type. Under `Open` the handler runs and no
+  `RateLimit-*` header is sent (the counts are unknown).
+- **Both bodies are complete problem documents**, member for member what the error renderer writes (*since
+  `0.1.0-beta8`*): `{"type":"about:blank","title":"Too Many Requests","status":429,"detail":"Too Many
+  Requests","instance":"/the/path"}`.
 
 ### `Waffle\Commons\Security\RateLimit\RateLimiter`
 

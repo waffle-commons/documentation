@@ -146,6 +146,7 @@ $container->set(QueueDispatcherInterface::class, new RedisStreamsQueue(
 Code that starts background work then asks for the interface only:
 
 ```php
+#[Route(path: '/', name: 'app')]
 final readonly class InvoiceController
 {
     public function __construct(
