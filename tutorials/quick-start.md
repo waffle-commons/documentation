@@ -205,9 +205,12 @@ public function setEventDispatcher(EventDispatcherInterface $dispatcher): void;
 Sketch of a factory (Beta-2 wiring — CSRF subsystem inherited from Beta-1; the `OPTIONS` preflight auto-answer is enabled by passing the PSR-17 response factory to `CoreRoutingMiddleware`):
 
 ```php
+use Psr\Log\LoggerInterface;
 use Waffle\Kernel;
+use Waffle\Commons\Auth\SecurityContext;
 use Waffle\Commons\Config\Config;
 use Waffle\Commons\Container\Container;
+use Waffle\Commons\Contracts\Config\ConfigInterface;
 use Waffle\Commons\Contracts\Security\Csrf\Constant as CsrfConstant;
 use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenManagerInterface;
 use Waffle\Commons\EventDispatcher\Dispatcher\EventDispatcher;
@@ -220,6 +223,7 @@ use Waffle\Commons\Pipeline\MiddlewareStack;
 use Waffle\Commons\Pipeline\CoreRoutingMiddleware;
 use Waffle\Commons\Pipeline\Middleware\SecureHeadersMiddleware;
 use Waffle\Commons\Pipeline\Middleware\TrustedHostMiddleware;
+use Waffle\Commons\Security\Container\SecureContainer;
 use Waffle\Commons\Security\Csrf\CsrfTokenManager;
 use Waffle\Commons\Security\Middleware\AnonymousSessionMiddleware;
 use Waffle\Commons\Security\Middleware\CsrfMiddleware;
@@ -246,6 +250,10 @@ final class AppKernelFactory
             CsrfTokenManagerInterface::class => $csrfTokenManager,
         ]);
 
+        // The container SecurityMiddleware checks each controller action through (#[Voter], #[PublicAccess]).
+        $security = new Security($config);
+        $secureContainer = new SecureContainer($container, $security, new SecurityContext());
+
         $responseFactory = new ResponseFactory();
         $renderer = new JsonErrorRenderer($responseFactory, debug: $debug);
         $router   = /* build via RouteDiscoverer over waffle.paths.controllers */;
@@ -267,13 +275,13 @@ final class AppKernelFactory
             ->add(new AnonymousSessionMiddleware())
             ->add(new CoreRoutingMiddleware($router, $responseFactory))
             ->add(new CsrfMiddleware($csrfTokenManager))
-            ->add(new SecurityMiddleware(new Security($config), $logger))
+            ->add(new SecurityMiddleware($secureContainer, $logger))
             ->add(new SecureHeadersMiddleware());
 
         $kernel = new Kernel(
             config: $config,
-            container: $container,
-            security: new Security($config),
+            container: $secureContainer,
+            security: $security,
             middlewareStack: $stack,
             logger: $logger,
         );

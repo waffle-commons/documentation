@@ -72,15 +72,16 @@ Read by the skeleton's `App\Factory\RateLimitFactory`. See [How to: Rate-Limit R
 | `waffle.security.rate_limit.capacity` | int | `120` | `120` | Requests per period, bursts included (`TokenBucket::$capacity`, ≥ 1). |
 | `waffle.security.rate_limit.period_seconds` | int | `60` | `60` | Full refill time, 1 to 86 400. |
 | `waffle.security.rate_limit.on_storage_failure` | string | `open` | `open` | `open` or `closed` (`StorageFailureMode`); an unknown value means `open`. |
-| `waffle.security.rate_limit.trusted_proxies` | list<string> | `[]` | `[]` | Proxy addresses or CIDR ranges whose `X-Forwarded-For` is read. A non-string entry is ignored; a malformed one refuses the boot. |
+| `waffle.security.rate_limit.trusted_proxies` | list<string> | `[]` | `[]` | Proxy addresses or CIDR ranges whose `X-Forwarded-For` is read: for the buckets, and for the client each denial log names. A non-string entry is ignored; a malformed one refuses the boot. |
 | `waffle.security.rate_limit.redis_dsn` | string | `%env(REDIS_DSN)%` | `redis://127.0.0.1:6379` | `redis://[:password@]host[:port]`. *Added `0.1.0-beta7`.* |
 | `waffle.security.rate_limit.redis_prefix` | string | not set | `waffle:ratelimit:` | The Redis key prefix of every bucket; give each application sharing one Redis its own. |
 | `waffle.security.rate_limit.ipv6_prefix_length` | int | not set | `64` (`RateLimitMiddleware::DEFAULT_IPV6_PREFIX_LENGTH`) | Every bucket counts an IPv6 client by this prefix, 1 to 128 (outside refuses the boot). IPv4 clients count by their address. *Added `0.1.0-beta8`.* |
-| `waffle.security.rate_limit.pre_auth.enabled` | bool | `true` | on | The per-IP bucket mounted just before `AuthenticationMiddleware`, so every attempt counts, refused credentials included. `false` removes it alone. *Added `0.1.0-beta8`.* |
-| `waffle.security.rate_limit.pre_auth.capacity` | int | `120` | the main `capacity` | |
-| `waffle.security.rate_limit.pre_auth.period_seconds` | int | `60` | the main `period_seconds` | |
-| `waffle.security.rate_limit.probes.enabled` | bool | `true` | on | The per-IP bucket for `/readyz` alone, mounted directly ahead of `ProbeMiddleware`: each readiness call queries the database. Always fails open, whatever `on_storage_failure` says; `/healthz` never counts. `false` removes it alone. *Added `0.1.0-beta8`.* |
-| `waffle.security.rate_limit.probes.capacity` | int | `60` | `60` | Size it for every caller sharing one source address (the kubelet, a monitor on the same node). |
+| `waffle.security.rate_limit.pre_auth.enabled` | bool | `true` | on | The bucket mounted just before `AuthenticationMiddleware`: it counts refused credentials, per client IP. An accepted credential, or a request without one, costs nothing. `false` removes it alone. *Added `0.1.0-beta8`.* |
+| `waffle.security.rate_limit.pre_auth.capacity` | int | `10` | `10` | Refusals per period. The one that empties the bucket stops the address: for one period, any credential it presents gets a `429` before it is checked. |
+| `waffle.security.rate_limit.pre_auth.period_seconds` | int | `60` | `60` | |
+| `waffle.security.rate_limit.probes.enabled` | bool | `true` | on | The bucket for `/readyz` alone, one per instance and source address, mounted directly ahead of `ProbeMiddleware`: each readiness call queries the database. Always fails open, whatever `on_storage_failure` says; `/healthz` never counts. `false` removes it alone. *Added `0.1.0-beta8`.* |
+| `waffle.security.rate_limit.probes.capacity` | int | `60` | `60` | One probe a second. Size it for every caller sharing one source address (the kubelet, a monitor on the same node). |
+| `waffle.security.rate_limit.probes.instance` | string | not set | the host name | What separates one instance's bucket from another's. Set it only when instances share a host name. *Added `0.1.0-beta8`.* |
 | `waffle.security.rate_limit.probes.period_seconds` | int | `60` | `60` | |
 
 Every bucket needs `waffle.security.rate_limit.enabled: true`. A Redis outage applies `on_storage_failure` (the probe

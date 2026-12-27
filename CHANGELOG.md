@@ -38,6 +38,12 @@ Released in lockstep with the Waffle Commons umbrella tag.
     bits or more, a key provider that is down is asked again once every 10 seconds, a weak Basic hash is reported to
     the logger, and what a passkey login does with an unknown credential. `WebAuthnCeremony::finishRegistration()` and
     auth's `Base64Url` are deprecated; the upgrade guide names their replacements.
+  - `how-to/rate-limit-requests.md` (new step 4), `reference/configuration-keys.md`, `how-to/run-on-kubernetes.md` and
+    the upgrade guide: the template apps' pre-authentication bucket counts refused credentials only, 10 a minute, and
+    each instance has its own `/readyz` bucket (`probes.instance`). `reference/security.md`, `reference/pipeline.md`,
+    `reference/telemetry.md`, `reference/auth.md` and the metrics how-to: a denial log names the client and the TCP
+    peer, and a refused bearer token is logged and counted. `reference/security.md` and `tutorials/quick-start.md` give
+    `SecurityMiddleware` its real arguments: a `SecureContainer`, which holds the subject resolver.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

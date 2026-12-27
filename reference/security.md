@@ -85,8 +85,8 @@ waffle:
 ```php
 public function __construct(
     SecureContainer $secureContainer,
-    ?LoggerInterface $logger = null,                       // null → NullLogger
-    ?SubjectResolverInterface $subjectResolver = null,     // SEC-05: optional domain-subject hydration
+    ?LoggerInterface $logger = null,              // null → NullLogger
+    ?ClientIpResolverInterface $clientIp = null,  // names the client in the log behind trusted proxies
 );
 ```
 
@@ -95,10 +95,12 @@ The middleware keeps the logger in `private(set) readonly LoggerInterface $logge
 PSR-15 middleware that:
 
 1. Reads `_classname` and `_method` from the request attributes (set by `CoreRoutingMiddleware`).
-2. When a `Waffle\Commons\Contracts\Security\SubjectResolverInterface` is injected, calls `resolve(ServerRequestInterface $request): ?object` to hydrate the domain subject under decision (e.g. the entity a route's `{id}` identifies) — **fail-closed**: a throwing resolver becomes a logged `403` denial, never a silent `null` fallback.
-3. Calls `SecureContainer::analyze($controller, $method, $request, $resolvedSubject)` — the fail-closed, context-aware `#[Voter]` (Layer-2) authorization path. Each voter is resolved from the PSR-11 container and asked `decide(SecurityContextInterface $ctx, ?object $subject = null): bool`; the resolved subject takes precedence over the request as `$subject`, so voters can express true object-level (IDOR) rules; with no voter **and** no `#[PublicAccess]`, the request is denied. (Object-integrity — the `Level1Rule`…`Level10Rule` ladder via `Security::analyze()` — is the separate Layer-1 check that runs at container resolution; see [The Two Authorization Layers](../explanation/security-two-layer-authorization.md).)
+2. When the `SecureContainer` was given a `Waffle\Commons\Contracts\Security\SubjectResolverInterface` and the action carries a voter, `resolve(ServerRequestInterface $request): ?object` hydrates the domain subject under decision (e.g. the entity a route's `{id}` identifies) — **fail-closed**: a throwing resolver becomes a logged `403` denial, never a silent `null` fallback.
+3. Calls `SecureContainer::analyze($controller, $method, $request)` — the fail-closed, context-aware `#[Voter]` (Layer-2) authorization path. Each voter is resolved from the PSR-11 container and asked `decide(SecurityContextInterface $ctx, ?object $subject = null): bool`; the resolved subject takes precedence over the request as `$subject`, so voters can express true object-level (IDOR) rules; with no voter **and** no `#[PublicAccess]`, the request is denied. (Object-integrity — the `Level1Rule`…`Level10Rule` ladder via `Security::analyze()` — is the separate Layer-1 check that runs at container resolution; see [The Two Authorization Layers](../explanation/security-two-layer-authorization.md).)
 4. Lets the request pass on success; raises `SecurityExceptionInterface` on failure (rendered as `403` by the error handler).
-5. Logs access denials via the injected PSR-3 logger.
+5. Logs access denials via the injected PSR-3 logger: the target, the reason, the path, the client (`ip`) and the TCP
+   peer (`peer`). With a `ClientIpResolverInterface`, `ip` is the client behind the trusted proxies, the address the
+   rate limiter counts; without one, both are `REMOTE_ADDR` (*since `0.1.0-beta8`*).
 
 ### `Waffle\Commons\Security\Middleware\AnonymousSessionMiddleware`
 
@@ -115,6 +117,14 @@ public function __construct(
 - **`$forceSecureCookie`:** emit `Secure` unconditionally (for deployments behind a TLS-terminating proxy forwarding plain HTTP); otherwise `Secure` is set only on HTTPS.
 
 ### `Waffle\Commons\Security\Middleware\CsrfMiddleware`
+
+```php
+public function __construct(
+    CsrfTokenManagerInterface $tokenManager,
+    ?LoggerInterface $logger = null,
+    ?ClientIpResolverInterface $clientIp = null,  // as for SecurityMiddleware
+);
+```
 
 Stateless CSRF protection using **signed double-submit cookies with principal binding** (SEC-01). Tokens are self-validating signed payloads:
 
@@ -196,7 +206,7 @@ final readonly class RateLimitMiddleware implements MiddlewareInterface
   `anonymous` when the request carries no address (*since `0.1.0-beta8`*).
 - **Refusals are recorded** when a `logger` (the SECURITY channel) and a `metrics` registry are passed: each
   `429`/`503` is logged as a warning with the key class (`sub`, `ip` or `anonymous`, never the subject), the
-  client IP and the path with only the query's parameter names, and counted as
+  client IP, the TCP peer and the path with only the query's parameter names, and counted as
   `waffle_ratelimit_denials_total{mode}` (`limit` or `storage_closed`; labelled by mode only).
 - **Allowed:** the handler runs, and an enforced decision adds `RateLimit-Limit`, `RateLimit-Remaining` and
   `RateLimit-Reset`.

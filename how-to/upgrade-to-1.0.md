@@ -211,6 +211,14 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
 - **Metrics and probes are closed by default.** `/waffle-metrics` and the detailed `/readyz` report answer only to
   `waffle.telemetry.metrics.token` (`METRICS_TOKEN`, under the key-material rule) or to an address listed in
   `waffle.telemetry.metrics.allowed_ips`: loopback is no longer allowed unless you list it.
+- **The pre-authentication bucket counts refused credentials**, not attempts: `RefusedCredentialsMiddleware` replaces
+  the plain rate limiter in front of the bridge, an accepted credential costs nothing, and the refusal that empties the
+  bucket stops the address for one period. `pre_auth.capacity` is now 10 refusals a minute: lower the 120 of an
+  earlier `config/app.yaml` ([rate-limit how-to](rate-limit-requests.md)).
+- **Each instance has its own `/readyz` bucket**, so instances probed from one address no longer share one.
+- **Denial logs name the client.** The kernel factory gives `RateLimitFactory::clientIp()` to the authentication, CSRF
+  and security middlewares, the probes and `/waffle-metrics`: behind the `trusted_proxies`, `ip` is the client and
+  `peer` the proxy.
 - **Database statements are bounded** by `waffle.database.statement_timeout_ms` (`DB_STATEMENT_TIMEOUT_MS`), 5 000 ms
   by default; `0` turns the bound off.
 - **Passkeys need a shared atomic store.** Outside `dev` and `test`, the skeleton refuses to boot with passkeys on a

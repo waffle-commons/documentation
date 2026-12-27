@@ -177,11 +177,17 @@ public function render(): string;
 ```php
 public const string PATH = '/waffle-metrics';
 
+/** Bearer tokens presented and refused. */
+public const string DENIALS_METRIC = 'waffle_metrics_auth_denials_total';
+
 /** The fewest bytes of key material a bearer token must carry. */
 public const int MIN_TOKEN_BYTES = 32;
 
 /**
  * @param list<string> $allowedIps Exact `REMOTE_ADDR` values permitted to scrape.
+ * @param LoggerInterface|null $logger The SECURITY channel: told of each refused bearer token.
+ * @param ClientIpResolverInterface|null $clientIp Names the client in that log behind trusted proxies.
+ * @param MetricsRegistryInterface|null $metrics Counts them, as DENIALS_METRIC.
  *
  * @throws InvalidMetricsTokenException A token the key-material rule refuses, the empty token included.
  */
@@ -192,12 +198,16 @@ public function __construct(
     #[\SensitiveParameter]
     private ?string $bearerToken = null,
     private array $allowedIps = [],
+    private ?LoggerInterface $logger = null,
+    private ?ClientIpResolverInterface $clientIp = null,
+    private ?MetricsRegistryInterface $metrics = null,
 );
 ```
 
 - A request to `/waffle-metrics` is answered (`200`, `Content-Type: text/plain; version=0.0.4`) only when it presents `Authorization: Bearer <token>` (compared with `hash_equals()`) **or** comes from an allow-listed `REMOTE_ADDR`. Otherwise it returns **`404`** — the endpoint's existence is never revealed (mirrors AXE0 `LEAK-03`).
 - **Token strength.** The token must pass utils' key-material rule (`KeyMaterial::isStrong()` with `MIN_TOKEN_BYTES`, see [utils.md](utils.md#keymaterial--the-rule-for-a-configured-secret)): at least 32 bytes of key material once a hex or base64 token is decoded, at least 10 distinct bytes, no repeated 8-byte sequence, no `changeme` placeholder. Any other token, the empty string included, is refused at construction with `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException` (an `\InvalidArgumentException` implementing `WaffleExceptionInterface`; its message states the rule and never repeats the token), so a weak token fails at boot; 32 hex characters (16 bytes) are refused. `null` (the default) disables token access and is still accepted (*since `0.1.0-beta8`*). Generate one with, for example, `openssl rand -hex 32`.
 - **The IP allow-list trusts the TCP peer alone.** A request carrying a proxy-forwarding header (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Host`, `X-Forwarded-Proto`) is never authorised by its `REMOTE_ADDR`; it needs the bearer token. Behind a reverse proxy or a same-host sidecar, the peer is the proxy for every client, and a proxy that adds no forwarding header still makes every client look like the proxy: there, configure the token for the scraper and leave `allowedIps` empty.
+- **A refused token is reported.** Given a `logger` and a `metrics` registry, a request whose bearer token is refused is logged as a warning with the path, the client (`ip`) and the TCP peer (`peer`), never the header, and counted as `waffle_metrics_auth_denials_total`. A request that presents no token is not (*since `0.1.0-beta8`*).
 - With both `bearerToken === null` and `allowedIps === []`, no request is ever authorised — fail-closed by construction.
   This is the template apps' default (`waffle.telemetry.metrics.token` and `allowed_ips` empty, see
   [Configuration Keys](configuration-keys.md#telemetry-access--metrics-and-the-readiness-report)); they hold

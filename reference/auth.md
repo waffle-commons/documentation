@@ -60,7 +60,7 @@ The constants are typed (`public const string`, `public const int`).
 |---|---|
 | `SecurityContext` | Request-scoped, `ResettableInterface`; the component's only mutable service. Register it in the container so the kernel reset chain wipes it per worker loop. |
 | `AuthenticationBridge` | `__construct(SecurityContextInterface $context, list<AuthenticatorInterface> $authenticators)` — first `supports()` wins, fail-closed. |
-| `Middleware\AuthenticationMiddleware` | PSR-15 — `__construct(AuthenticationBridgeInterface $bridge, ?LoggerInterface $logger = null)`; publishes `_auth_identity`. |
+| `Middleware\AuthenticationMiddleware` | PSR-15 — `__construct(AuthenticationBridgeInterface $bridge, ?LoggerInterface $logger = null, ?ClientIpResolverInterface $clientIp = null)`; publishes `_auth_identity`. A rejection is logged with the client (`ip`) and the TCP peer (`peer`); with a resolver, `ip` is the client behind the trusted proxies (*since `0.1.0-beta8`*). |
 | `Middleware\GatewayAssertionMiddleware` | PSR-15 downstream firewall — `__construct(AssertionVerifierInterface $verifier, SecurityContextInterface $context)`. |
 | `Identity\UserIdentity` | Hooked + `private(set)` immutable identity; `UserIdentity::fromAssertion(UserAssertionInterface): self`. |
 | `Identity\ClaimMapping` | `__construct(string $subject = 'sub', ?string $email = 'email', ?string $roles = 'roles', ?string $tenant = null)` · `identityFrom(array $claims): UserIdentity`. |

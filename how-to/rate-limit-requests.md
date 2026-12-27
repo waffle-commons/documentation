@@ -99,7 +99,39 @@ since one holder usually controls a whole `/64`. Lower `ipv6PrefixLength` (say `
 clients' providers hand out larger blocks. A request that carries no address at all is keyed `anonymous`.
 In Redis the keys live under `waffle:ratelimit:`.
 
-## 4. Behind a proxy or an ingress, list the proxies
+## 4. Count refused credentials before authentication
+
+A refused credential throws before the limiter of step 3 runs, so guesses need their own bucket, in front of the
+bridge. The template apps mount `App\Middleware\RefusedCredentialsMiddleware` there, built by
+`RateLimitFactory::preAuthentication()` from the bridge's own authenticators:
+
+- a request without a credential, or with an accepted one, costs nothing, so many users behind one address do not
+  throttle each other;
+- a refused credential costs one token of the client's bucket;
+- the refusal that empties the bucket stops the address for one period: any credential it presents gets a `429`
+  with `Retry-After`, before it is checked. Requests without a credential still pass.
+
+```yaml
+# config/app.yaml
+waffle:
+  security:
+    rate_limit:
+      pre_auth:
+        enabled: true
+        capacity: 10          # refused credentials per period
+        period_seconds: 60
+```
+
+Know its limits before you tune it:
+
+- While an address is stopped, valid credentials behind it wait too: nothing tells them from a guess before they are
+  checked. Raise `capacity` when many clients share one address.
+- An expired token counts as a refusal. Clients that renew their token only after a `401` need a higher `capacity`
+  than clients that renew it ahead of time.
+- The requests the workers are already checking when the bucket empties run to their end, so a burst can exceed
+  `capacity` by the number of busy workers.
+
+## 5. Behind a proxy or an ingress, list the proxies
 
 Behind a load balancer `REMOTE_ADDR` is the proxy's address, and every client would share its bucket.
 List the proxies:
@@ -114,7 +146,11 @@ not a trusted proxy is the client. A client can prepend whatever it likes to the
 your proxy append a false hop. Never trust `X-Forwarded-For` without this list: the client would choose
 its own bucket.
 
-## 5. Decide what a Redis outage does
+Give the same resolver to `AuthenticationMiddleware`, `CsrfMiddleware`, `SecurityMiddleware`, `ProbeMiddleware` and
+`MetricsMiddleware` (their `clientIp` argument): each denial they log then names the client as `ip` and the proxy as
+`peer`. The template apps pass `RateLimitFactory::clientIp($config)` to all five.
+
+## 6. Decide what a Redis outage does
 
 `on_storage_failure` is the limiter's answer when Redis is unreachable:
 
@@ -127,7 +163,7 @@ Either way the outage increments `waffle_ratelimit_storage_errors_total{mode}` o
 can catch a limiter that has silently stopped limiting. Authentication and authorization stay fail-closed
 whatever this setting says.
 
-## 6. Protect a login endpoint with its own limiter
+## 7. Protect a login endpoint with its own limiter
 
 A global per-IP bucket does little against credential stuffing spread over many addresses. Give the
 login route a stricter limiter, keyed by the account under attack and closed on outage:
@@ -146,7 +182,7 @@ if (!$decision->allowed) {
 }
 ```
 
-## 7. Check it
+## 8. Check it
 
 ```bash
 curl -sk -D - -o /dev/null https://localhost/ | grep -i -e '^ratelimit' -e '^retry-after'

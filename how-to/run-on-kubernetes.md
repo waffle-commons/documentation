@@ -34,8 +34,9 @@ waffle:
 ```
 
 The middleware is mounted before `TrustedHostMiddleware`, because kubelet probes carry the pod IP as the
-`Host` header. Directly ahead of it sits a per-IP rate-limit bucket for `/readyz` alone, because every readiness call
-queries the database and RFC-023 forbids caching the answer:
+`Host` header. Directly ahead of it sits a rate-limit bucket for `/readyz` alone, because every readiness call
+queries the database and RFC-023 forbids caching the answer. Each pod has its own (its host name is in the key): a
+kubelet or a load balancer probes every pod from one address, and a shared bucket would make them all unready at once:
 
 ```yaml
 # config/app.yaml

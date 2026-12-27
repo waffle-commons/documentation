@@ -143,11 +143,17 @@ final readonly class ProbeMiddleware implements MiddlewareInterface
     public const string LIVENESS_PATH = '/healthz';
     public const string READINESS_PATH = '/readyz';
 
+    /** Bearer tokens presented on `/readyz` and refused. */
+    public const string DENIALS_METRIC = 'waffle_probe_auth_denials_total';
+
     /** The fewest bytes of key material a bearer token must carry. */
     public const int MIN_TOKEN_BYTES = 32;
 
     /**
      * @param list<string> $allowedIps Exact `REMOTE_ADDR` values that get the per-probe report.
+     * @param LoggerInterface|null $logger The SECURITY channel: told of each refused bearer token.
+     * @param ClientIpResolverInterface|null $clientIp Names the client in that log behind trusted proxies.
+     * @param MetricsRegistryInterface|null $metrics Counts them, as DENIALS_METRIC.
      *
      * @throws InvalidProbeTokenException A token the key-material rule refuses, the empty token included.
      */
@@ -158,6 +164,9 @@ final readonly class ProbeMiddleware implements MiddlewareInterface
         #[\SensitiveParameter]
         private ?string $bearerToken = null,
         private array $allowedIps = [],
+        private ?LoggerInterface $logger = null,
+        private ?ClientIpResolverInterface $clientIp = null,
+        private ?MetricsRegistryInterface $metrics = null,
     ) {}
 }
 ```
@@ -179,17 +188,21 @@ final readonly class ProbeMiddleware implements MiddlewareInterface
   `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Host`, `X-Forwarded-Proto`) never gets the detailed report by its
   `REMOTE_ADDR`; it needs the token. A proxy that adds no forwarding header still makes every client look like the
   proxy: there, configure the token and leave `allowedIps` empty.
+- **A refused token is reported.** Given a `logger` and a `metrics` registry, a `/readyz` request whose bearer token is
+  refused is logged as a warning with the path, the client (`ip`) and the TCP peer (`peer`), never the header, and
+  counted as `waffle_probe_auth_denials_total`. A probe that presents no token is not (*since `0.1.0-beta8`*).
 - **The template apps check first.** They apply the same rule to `METRICS_TOKEN` before they build the middleware,
   to refuse a weak token in French in production and to ignore it with a warning outside production (see
   [Configuration Keys](configuration-keys.md#telemetry-access--metrics-and-the-readiness-report)).
 - Responses are `application/json` with `Cache-Control: no-store`. Every other path passes through.
 - Mount it before `TrustedHostMiddleware` (kubelet probes carry the pod IP as `Host`). The template apps mount a
-  per-IP rate-limit bucket for `/readyz` directly ahead of it (`waffle.security.rate_limit.probes.*`): each readiness
-  call queries the database, and RFC-023 forbids caching the answer. That bucket always fails open, so a Redis outage
+  rate-limit bucket for `/readyz` directly ahead of it, one per instance and source address
+  (`waffle.security.rate_limit.probes.*`): each readiness call queries the database, and RFC-023 forbids caching the
+  answer. That bucket always fails open, so a Redis outage
   never makes the pod unready, and `/healthz` never counts against it. Their full order is
   `SecureHeaders → ErrorHandler → Metrics → RateLimit (probe) → Probe → Tracing → TrustedHost → Cors →
-  AnonymousSession → RateLimit (pre-auth) → Authentication → RateLimit → Routing → Csrf → Security → Transaction →
-  Dispatcher`.
+  AnonymousSession → RefusedCredentials (pre-auth) → Authentication → RateLimit → Routing → Csrf → Security →
+  Transaction → Dispatcher`.
 
 ### `Waffle\Commons\Pipeline\Health\ReadinessProbe`
 
@@ -250,8 +263,8 @@ $stack = (new MiddlewareStack())
     ->add(new CoreRoutingMiddleware($router, $responseFactory))         // 4. resolves _classname / _method; auto-answers OPTIONS
     ->add(new CsrfMiddleware($csrfTokenManager))                        // 5. validates #[RequiresCsrfToken] using _anon_sid
     ->add(new SecurityMiddleware($secureContainer, $logger))            // 6. fail-closed ABAC analysis
-                                                                        //    optional 3rd arg (Beta-6): a SubjectResolverInterface that hydrates
-                                                                        //    the domain subject passed to voters (IDOR/ownership rules)
+                                                                        //    optional 3rd arg: a ClientIpResolverInterface that names the client
+                                                                        //    behind trusted proxies in the denial log
     ->add(new SecureHeadersMiddleware())                                // 7. innermost — adds defensive response headers
 ;
 

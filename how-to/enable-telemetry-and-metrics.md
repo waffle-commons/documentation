@@ -62,10 +62,13 @@ $stack->add(middleware: new MetricsMiddleware(
     $streamFactory,     // PSR-17 StreamFactoryInterface
     $bearerToken,       // ?string — null = no token access
     $allowedIps,        // list<string> — exact REMOTE_ADDR values; [] = none
+    $securityLogger,    // ?LoggerInterface — told of each refused bearer token
+    $clientIp,          // ?ClientIpResolverInterface — names the client in that log behind trusted proxies
+    $metricsRegistry,   // ?MetricsRegistryInterface — counts them: waffle_metrics_auth_denials_total
 ));
 ```
 
-`/waffle-metrics` is **fail-closed**: a scrape is served only when it presents `Authorization: Bearer <token>` (constant-time `hash_equals`) **or** comes from an exact `REMOTE_ADDR` in `$allowedIps`. Anything else gets a `404`, so the endpoint's existence is never confirmed to an unauthorised caller. With `null` and `[]`, nobody can scrape, the local host included.
+`/waffle-metrics` is **fail-closed**: a scrape is served only when it presents `Authorization: Bearer <token>` (constant-time `hash_equals`) **or** comes from an exact `REMOTE_ADDR` in `$allowedIps`. Anything else gets a `404`, so the endpoint's existence is never confirmed to an unauthorised caller. With `null` and `[]`, nobody can scrape, the local host included. A bearer token that is presented and refused is logged and counted, so an alert on `waffle_metrics_auth_denials_total` shows someone guessing it.
 
 The middleware holds the token to utils' key-material rule (`KeyMaterial::isStrong()` with
 `MetricsMiddleware::MIN_TOKEN_BYTES`, 32): a weaker one throws `Waffle\Commons\Telemetry\Exception\InvalidMetricsTokenException`
