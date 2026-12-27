@@ -34,6 +34,10 @@ Released in lockstep with the Waffle Commons umbrella tag.
     `route:compile` is an export that no framework code loads, although the pages said `WAFFLE_AOT=1` used it.
   - `reference/queue.md` and `how-to/run-background-jobs.md`: a `QueueException` for a failed command has no previous
     exception, and the queue commands print the control characters of a reason as C escapes.
+  - `reference/auth.md`, `reference/webauthn.md` and `how-to/authentication.md`: an RS256 key is an RSA key of 2048
+    bits or more, a key provider that is down is asked again once every 10 seconds, a weak Basic hash is reported to
+    the logger, and what a passkey login does with an unknown credential. `WebAuthnCeremony::finishRegistration()` and
+    auth's `Base64Url` are deprecated; the upgrade guide names their replacements.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

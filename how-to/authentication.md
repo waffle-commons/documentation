@@ -131,7 +131,10 @@ userinfo endpoint instead of an ID token (`ProviderPreset::GitHub`).
 
 For provider-published RS256 keys, swap the key resolver:
 `new JwksKeyResolver($metadata->jwksUri, $http, $requestFactory, $cache)` — fetched once,
-selected by `kid`, cached (PSR-16).
+selected by `kid`, cached (PSR-16). Use a cache every worker shares: when the provider is down
+and the keys are no longer cached, the workers then take turns, one request every 10 seconds
+asking it again and the others refused at once. Give `$http` a short timeout too
+([outbound resilience](make-outbound-calls-resilient.md)): it is what that one request waits.
 
 ## 5. Authenticate outbound calls (RFC-021 §4.7)
 

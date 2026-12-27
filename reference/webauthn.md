@@ -59,7 +59,7 @@ public function verifyAssertion(AssertionOptionsInterface $options, string $clie
 - **Exclude / allow lists.** `createRegistrationOptions()` builds `excludeCredentials` from `$existing` (prevents double-registration on one authenticator); `createAssertionOptions()` builds `allowCredentials` from `$allowed` (an empty list enables a usernameless/discoverable login).
 - **Skipped Level 3 check.** The backup flags (backup eligibility, backup state) are not modelled in 1.0: `RegisteredCredentialInterface` does not carry them and `CredentialRepositoryInterface` does not store them, so verification skips the WebAuthn Level 3 check that a credential's backup eligibility is unchanged. See `contracts/BC-POLICY.md`.
 - **Counter return.** `verifyAssertion()` returns the new signature counter (`int`) the caller persists (see [the sign-count contract](#the-sign-count-contract)); a non-monotonic counter is rejected by the library as a cloned authenticator.
-- **base64url discipline.** Every binary field is carried as base64url (via [`Base64Url`](#wafflecommonsauthcodecbase64url)); a stored field that does not strict-decode raises `WebAuthnException`.
+- **base64url discipline.** Every binary field is carried as base64url (via utils' [`Base64Url`](utils.md#base64url--unpadded-base64url)); a stored field that does not strict-decode raises `WebAuthnException`.
 
 `createRegistrationOptions()` / `createAssertionOptions()` wrap any server-side build/serialize failure as `WebAuthnException`. `verifyRegistration()` wraps any verification failure as `InvalidWebAuthnRegistrationException` (the credential is never enrolled); `verifyAssertion()` wraps any failure as `InvalidWebAuthnAssertionException`.
 
@@ -80,26 +80,30 @@ public function __construct(
 );
 
 public function startRegistration(WebAuthnUserInterface $user): RegistrationOptionsInterface;              // excludes the user's already-enrolled credentials
-public function completeRegistration(string $ceremonyId, string $clientResponseJson): RegisteredCredentialInterface; // replays the server-held options, then as finishRegistration()
-public function finishRegistration(RegistrationOptionsInterface $options, string $clientResponseJson): RegisteredCredentialInterface; // verifies, then save()s
+public function completeRegistration(string $ceremonyId, string $clientResponseJson): RegisteredCredentialInterface; // replays the server-held options, verifies, then save()s
+#[\Deprecated(message: 'use completeRegistration()', since: '0.1.0-beta8')]
+public function finishRegistration(RegistrationOptionsInterface $options, string $clientResponseJson): RegisteredCredentialInterface; // the caller supplies the options
 public function startAuthentication(string $userHandle): AssertionOptionsInterface;                        // login options scoped to the user's passkeys (empty handle ⇒ discoverable login)
 ```
 
 - `startRegistration()` looks up the user's enrolled passkeys (`findByUserHandle()`) and passes them as the exclude
   list. Persist the returned options server-side against an opaque, random ceremony id.
-- `completeRegistration()` is the preferred finish (*since `0.1.0-beta8`*): it takes the options for `$ceremonyId`
-  from the injected `WebAuthnRegistrationStoreInterface` (single use) and verifies against them, so the client never
-  supplies the options it is verified against. An empty, unknown, consumed or expired id throws
-  `InvalidWebAuthnRegistrationException` (400); no registration store configured throws `WebAuthnException` (a
-  wiring fault).
-- `finishRegistration()` verifies the attestation response against the `$options` given, which MUST be the exact
-  options the server issued and kept, and on success persists the credential through the injected repository — the
-  verifier never stores anything. A failed attestation, or a credential id that is already registered (to anyone),
-  throws `InvalidWebAuthnRegistrationExceptionInterface` and persists nothing.
+- `completeRegistration()` (*since `0.1.0-beta8`*) takes the options for `$ceremonyId` from the injected
+  `WebAuthnRegistrationStoreInterface` (single use) and verifies the attestation response against them, so the client
+  never supplies the options it is verified against. On success it persists the credential through the injected
+  repository — the verifier never stores anything. A failed attestation, or a credential id that is already
+  registered (to anyone), throws `InvalidWebAuthnRegistrationExceptionInterface` and persists nothing. An empty,
+  unknown, consumed or expired id throws `InvalidWebAuthnRegistrationException` (400); no registration store
+  configured throws `WebAuthnException` (a wiring fault).
+- `finishRegistration()` is deprecated since `0.1.0-beta8` and removed in `1.0.0-RC1`: it does the same against the
+  `$options` its caller passes, and nothing can check that the server issued them.
 - `startAuthentication()` lists the user's credential ids, so the handle must be an opaque surrogate or come from an
   authenticated context, never a username an anonymous caller types. With `$decoySecret` set, an unknown non-empty
   handle gets one deterministic decoy descriptor (an HMAC-SHA256 of the handle under the secret, cut to 32 bytes,
-  never persisted) instead of an empty list, so the answer does not tell enrolled and unknown handles apart.
+  never persisted) instead of an empty list. An assertion made with a decoy is refused by the same check as one with
+  a wrong signature (see the [authenticator](#inbound-authenticator--wafflecommonsauthwebauthnwebauthnauthenticator)).
+  A decoy is always one descriptor with a 32-byte id and the transports `internal` and `hybrid`, so it does not hide
+  a user who has several passkeys, or a passkey of another kind: the handle must stay opaque all the same.
   `$decoySecret` follows the [key-material rule](auth.md#the-key-material-rule).
 
 ### `Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnRegistrationStoreInterface`
@@ -132,6 +136,10 @@ public function __construct(
 public function supports(ServerRequestInterface $request): bool;                  // presence of CEREMONY_HEADER
 public function authenticate(ServerRequestInterface $request): UserIdentityInterface;
 ```
+
+**Unknown credentials** (*since `0.1.0-beta8`*). An assertion whose credential id is not registered goes through the
+same checks as an enrolled one, against a key nobody uses, and is then refused (401) whatever they answer: neither
+the time nor the step of the refusal says that the id is unknown.
 
 **Atomic counter** (*since `0.1.0-beta8`*). A credential repository that also implements
 `Waffle\Commons\Contracts\Auth\WebAuthn\SignCountCompareAndSetInterface` (since `0.1.0-beta8`) has its counter advanced atomically:
@@ -226,7 +234,7 @@ public static function decode(string $json): array; // array<string, mixed>; thr
 
 ### `Waffle\Commons\Auth\Codec\Base64Url`
 
-Shared with the bridge (assertion, JWT, OAuth wire formats) — `final readonly`, pure functions, unpadded base64url (RFC 4648 §5). It delegates to utils' `Waffle\Commons\Utils\Codec\Base64Url` ([utils.md](utils.md#base64url--unpadded-base64url)), the one copy the security paths share.
+Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`: use utils' `Waffle\Commons\Utils\Codec\Base64Url` ([utils.md](utils.md#base64url--unpadded-base64url)), the one copy the security paths share. Both methods, deprecated too, delegate to it.
 
 ```php
 public static function encode(string $binary): string;

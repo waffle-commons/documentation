@@ -70,11 +70,11 @@ The constants are typed (`public const string`, `public const int`).
 | `Authenticator\JwtAuthenticator` | `Authorization: Bearer` → `TokenValidatorInterface`. |
 | `Authenticator\AssertionAuthenticator` | `X-Wfl-Assert-User` → verifier, IP from `REMOTE_ADDR`. |
 | `Authenticator\ApiKeyAuthenticator` | `__construct(array<string, UserIdentityInterface> $identitiesByKey, string $headerName = 'X-Api-Key')` — every key must pass the [key-material rule](#the-key-material-rule), or `MissingAuthSecretException` at construction; `hash_equals` per candidate. |
-| `Authenticator\BasicAuthenticator` | `__construct(#[\SensitiveParameter] array<string, string> $users, list<string> $roles = [])` — `password_verify()` for hashes, `hash_equals()` for opaque tokens. **Hash detection:** a configured value is a **hash** when it contains `$` anywhere, starts with a `{SCHEME}` prefix (`{SSHA}`, `{CRYPT}`, …) or has the shape of a DES crypt(3) value (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`); anything else is an opaque token, so a token must not contain `$`, start with `{…}` or have that shape. Supported hashes are those `password_hash()` writes plus bcrypt `$2a$`/`$2b$`/`$2x$`, MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$`; any other hash (yescrypt, scrypt, DES, `{SCHEME}`, Django or Werkzeug PBKDF2) never authenticates. A value that is not printable ASCII without leading or trailing space, or a hash whose parameters are out of range (see [Basic hash cost caps](#basic-hash-cost-caps)), throws `Exception\InvalidCredentialConfigurationException` (HTTP 500, a wiring fault) at construction; its message names the username, never the value. |
+| `Authenticator\BasicAuthenticator` | `__construct(#[\SensitiveParameter] array<string, string> $users, list<string> $roles = [], string $realm = 'api', ?LoggerInterface $logger = null)` — `password_verify()` for hashes, `hash_equals()` for opaque tokens. **Hash detection:** a configured value is a **hash** when it contains `$` anywhere, starts with a `{SCHEME}` prefix (`{SSHA}`, `{CRYPT}`, …) or has the shape of a DES crypt(3) value (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`); anything else is an opaque token, so a token must not contain `$`, start with `{…}` or have that shape. Supported hashes are those `password_hash()` writes plus bcrypt `$2a$`/`$2b$`/`$2x$`, MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$`; any other hash (yescrypt, scrypt, DES, `{SCHEME}`, Django or Werkzeug PBKDF2) never authenticates. A value that is not printable ASCII without leading or trailing space, or a hash whose parameters are out of range (see [Basic hash cost caps](#basic-hash-cost-caps)), throws `Exception\InvalidCredentialConfigurationException` (HTTP 500, a wiring fault) at construction; its message names the username, never the value. |
 | `Jwt\JwtValidator` | `__construct(JwtConfig $config, KeyResolverInterface $keys, JwtParser $parser = new JwtParser())` — allow-list, no `none`, no HS/RS confusion, `exp`/`nbf`/`iat` + leeway, `iss`/`aud`, OIDC `nonce`. |
 | `Jwt\JwtConfig` | `__construct(list<string> $algorithms, string $issuer, string $audience, int $leeway = 0, ClaimMapping $mapping = new ClaimMapping())` — supported: `HS256`, `RS256`. |
-| `Jwt\Key\StaticKeyResolver` | `__construct(#[\SensitiveParameter] array<string, string> $keysByAlgorithm)` — fail-closed boot: an `HS*` secret that is missing or fails the [key-material rule](#the-key-material-rule) throws `MissingAuthSecretException` at construction (PEM keys for RS/ES are exempt). `resolve()` returns the key as configured, never its decoded bytes. |
-| `Jwt\Key\JwksKeyResolver` | `__construct(string $jwksUri, ClientInterface $http, RequestFactoryInterface $requests, CacheInterface $cache, int $cacheTtl = 3600)` — RS256 only, `kid` selection, JWK→PEM via `JwkConverter`. |
+| `Jwt\Key\StaticKeyResolver` | `__construct(#[\SensitiveParameter] array<string, string> $keysByAlgorithm)` — fail-closed boot: an `HS*` secret that is missing or fails the [key-material rule](#the-key-material-rule) throws `MissingAuthSecretException` at construction, and so does an `RS256` key that is not a PEM RSA public key of at least 2048 bits. `resolve()` returns the key as configured, never its decoded bytes. |
+| `Jwt\Key\JwksKeyResolver` | `__construct(string $jwksUri, ClientInterface $http, RequestFactoryInterface $requests, CacheInterface $cache, int $cacheTtl = 3600)` — RS256 only, `kid` selection, JWK→PEM via `JwkConverter`. An unknown `kid` refetches a cached document at most once every `REFRESH_INTERVAL` (60) seconds. While the provider is down and no document is cached, one request every `RETRY_INTERVAL` (10) seconds asks it again; the others are refused at once (401). |
 | `Oauth\OauthClient` | `__construct(OauthConfig $config, ClientInterface $http, RequestFactoryInterface $requests, StreamFactoryInterface $streams)` — auth-code + PKCE S256, client-credentials. |
 | `Oauth\OidcDiscovery` | `.well-known/openid-configuration` → `ProviderMetadata`, PSR-16 cached, issuer pinning (RFC 8414 §3.3). |
 | `Oauth\Preset\ProviderPreset` | `Google` · `Microsoft` · `GitHub` — `metadata()`, `claimMapping()`, `defaultScopes()`. |
@@ -96,7 +96,7 @@ The constants are typed (`public const string`, `public const int`).
 | Constructor | Key checked |
 |---|---|
 | `Uab\AuthBridgeSigner`, `Uab\AuthBridgeVerifier` | `$secret` |
-| `Jwt\Key\StaticKeyResolver` | each `HS*` key (PEM keys for `RS*` / `ES*` are exempt) |
+| `Jwt\Key\StaticKeyResolver` | each `HS*` key (a PEM key is not measured by this rule: an `RS256` one must be an RSA key of 2048 bits or more) |
 | `Authenticator\ApiKeyAuthenticator` | each key of `$identitiesByKey` |
 | `Oauth\Transaction\OauthTransactionCodec` | `$secret` |
 | `WebAuthn\WebAuthnCeremony` | `$decoySecret`, when it is not `null` ([webauthn.md](webauthn.md#registration-ceremony--wafflecommonsauthwebauthnwebauthnceremony)) |
@@ -130,7 +130,13 @@ can cost:
 Hashes written by `password_hash()` with its defaults (bcrypt cost 10 or 12, Argon2id `m=65536,t=4,p=1`) are within
 range. Re-hash a credential that is above a cap before the upgrade.
 
+**A weak hash is reported, not refused.** At construction, so once per worker, the optional `$logger` gets one warning
+per user whose hash is MD5-crypt (`$1$`), bcrypt with a cost below 10, or SHA-crypt with fewer than 5,000 rounds: they
+are quick to attack if the credentials leak. The context holds the `username` and the `weakness`, never the hash. The
+user still logs in. A hash cannot be strengthened without the password: replace it with a `password_hash()` one when
+its user next gives the password, which is what `password_needs_rehash($hash, PASSWORD_DEFAULT)` tells you to do.
+
 ## Quality gates
 
-`composer mago` (zero baselines) · `composer tests` (249 tests, ≥95% statement coverage) ·
+`composer mago` (zero baselines) · `composer tests` (≥95% statement coverage) ·
 `composer igor` (Worker-Mode compatible — zero state errors).

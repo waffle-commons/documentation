@@ -413,7 +413,7 @@ is `#[\SensitiveParameter]`, so a stack trace never shows it. The class holds no
 
 *Since `0.1.0-beta8`.* `Waffle\Commons\Utils\Codec\Base64Url` (`utils/src/Codec/Base64Url.php`) is the one base64url
 codec of the paths that put bytes in a token, a cookie or a signed wire format: CSRF tokens, anonymous session ids,
-JWT, assertions, PKCE and WebAuthn. auth's `Waffle\Commons\Auth\Codec\Base64Url` keeps its name and delegates to it.
+JWT, assertions, PKCE and WebAuthn. auth's `Waffle\Commons\Auth\Codec\Base64Url` is deprecated and delegates to it.
 
 ```php
 final readonly class Base64Url

@@ -130,6 +130,8 @@ key material once hex or base64 is decoded, at least 10 distinct bytes, no repea
 
 **Other settings with bounds:**
 
+- auth's `StaticKeyResolver` takes, for `RS256`, a PEM RSA public key of at least 2048 bits
+  (`MissingAuthSecretException`). A shorter key signs tokens nobody should trust: issue a new pair before you upgrade.
 - auth's `BasicAuthenticator` takes bcrypt costs 4 to 14, SHA-crypt rounds up to 1,000,000, and Argon2 hashes up to
   256 MiB of memory, a time of 8 and 16 threads (`InvalidCredentialConfigurationException`). Re-hash a credential
   above a cap before you upgrade.
@@ -239,6 +241,8 @@ find them. The most common replacements:
 | `CsrfTokenManagerInterface::refresh()`, `hasValid()`, `revoke()` | `issue()` for the first two; rotate the signing secret instead of `revoke()`. |
 | contracts' `Http\ServerRequestFactoryInterface` | PSR-17's `Psr\Http\Message\ServerRequestFactoryInterface`. |
 | auth's `WebAuthn\WebAuthnChallengeStoreInterface` | The contract `Auth\WebAuthn\WebAuthnChallengeStoreInterface`. |
+| auth's `WebAuthnCeremony::finishRegistration()` | `completeRegistration()`, with a `WebAuthnRegistrationStoreInterface` that keeps the options on the server. |
+| auth's `Codec\Base64Url` | utils' `Waffle\Commons\Utils\Codec\Base64Url`, with the same two methods. |
 | `Constant\Constant::METHOD_GET`, `METHOD_POST` | `Routing\Constant::METHOD_GET`, `METHOD_POST`. |
 | http-client's `Client::CONNECT_TIMEOUT_MS`, `Client::TIMEOUT_MS`, `RetryingClient::MAX_BUDGET_MS` | The contracts' `HttpClient\TimeoutPolicy::DEFAULT_CONNECT_MS`, `DEFAULT_TOTAL_MS` and `HttpClient\RetryPolicy::MAX_BUDGET_MS`. |
 | console's `ArgvInput::bindArgumentNames()` | `InputInterface::withArgumentNames()`, which returns a bound copy. |
