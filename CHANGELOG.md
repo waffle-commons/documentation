@@ -21,6 +21,14 @@ Released in lockstep with the Waffle Commons umbrella tag.
   `1.0.0-RC1` and `1.0.0`. The README links it.
 
 ### Changed
+- The changes of late December, each page checked against the source:
+  - `how-to/events.md` and `reference/event-dispatcher.md`: a listener implements `EventListenerInterface` (the
+    examples did not, so discovery would have ignored them), lives as long as its worker, and is reset by the container.
+  - `how-to/register-and-verify-passkeys.md` and `reference/configuration-keys.md`: the `array` cache lasts one
+    request, and passkeys then keep a `file` cache of their own. `reference/telemetry.md`: `MeteredCache` passes the
+    end of the request on.
+  - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
+    client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and
   the `APP_ROOT` constant stays its fallback throughout 1.x (the EcoShield gateway's GW-16, decided 2026-12-05);
   container discovery reads `waffle.paths.controllers` and `waffle.paths.services` under that root.

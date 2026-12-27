@@ -62,7 +62,9 @@ final readonly class AsEventListener
 
 ## Discovery (auto-registration)
 
-`AppKernelFactory::discoverAndRegisterListeners()` (in the skeleton) scans `waffle.paths.event_listeners` for PHP files mentioning `AsEventListener`, resolves their FQCNs via `Waffle\Commons\Utils\Service\ClassParser`, and registers them with the `ListenerProvider`. The scan is **once at boot**; the resident worker reuses the registered list across requests.
+`App\Discovery\EventListenerDiscovery::discover()` (in the skeleton) scans `waffle.paths.event_listeners`, resolves each PHP file's class with `Waffle\Commons\Utils\Service\ClassParser`, and keeps the classes that implement `EventListenerInterface` and carry `#[AsEventListener]`, on the class or on a method. It builds each one without arguments, then registers it with the `ListenerProvider` and, *since `0.1.0-beta8`*, in the container under its class name.
+
+The scan runs **once, at boot**: a listener lives as long as its worker. The container resets it after each request when it implements `ResettableInterface`, and in `dev` refuses to boot with one that keeps mutable state without implementing it.
 
 ## `AbstractStoppableEvent`
 
