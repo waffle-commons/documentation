@@ -32,6 +32,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
     `public/index.php` example now passes.
   - The routing and AOT pages: the router reads its routes from the code at every worker boot and uses no cache;
     `route:compile` is an export that no framework code loads, although the pages said `WAFFLE_AOT=1` used it.
+  - `reference/queue.md` and `how-to/run-background-jobs.md`: a `QueueException` for a failed command has no previous
+    exception, and the queue commands print the control characters of a reason as C escapes.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

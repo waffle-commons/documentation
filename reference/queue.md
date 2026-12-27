@@ -456,7 +456,9 @@ pool's health check on an idle connection) runs under the client's own timeout.
 ### `Exception\QueueException`
 
 `final class QueueException extends RuntimeException implements QueueExceptionInterface`, built through named
-constructors: `transport()` (Redis or the pool failed), `refused()` (Redis refused a command), `unexpectedClient()`
+constructors: `transport()` (no connection could be leased; the pool's exception is the previous one), `command()`
+(Redis failed while running a command; the message is phpredis's, and there is no previous exception, *since
+`0.1.0-beta8`*), `refused()` (Redis refused a command), `unexpectedClient()`
 (the pool did not hand out an ext-redis client), `notReceived()` (an envelope without a receipt was settled) and
 `unencodable()` (the serializer or JSON encoding refused the envelope).
 
@@ -547,7 +549,8 @@ queue:failed [--limit=<n>] [--remove=<id> | --purge]
 
 It lists the dead letters, oldest first, at most `--limit` (1 to 1000, 50 by default): their id, queue, message
 class, attempts, failure time and reason, never their payload; the reason is the handler's exception message, so it
-shows whatever that message says. `--remove=<id>` removes one (and reports nothing about an id the store never held);
+shows whatever that message says, its control characters as C escapes (`\n`, `\033`; *since `0.1.0-beta8`*, as in
+`queue:work`). `--remove=<id>` removes one (and reports nothing about an id the store never held);
 `--purge`, which takes no value, removes those the listing would show, one by one: a message that fails again in
 between loses its newer record too, so purge with the workers stopped when that matters. Besides the application's
 verbosity flags (`-v`, `--quiet`…), any other option is a usage error. Exit codes: `0`; `64` for an invalid option (nothing is removed); `1` when the store fails.
