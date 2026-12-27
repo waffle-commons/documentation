@@ -81,6 +81,8 @@ final readonly class KernelClient
   and `StreamFactoryInterface` from the kernel's container (the application's kernel factory registers them; the
   skeleton's does), and fills what the production `GlobalsFactory` derives: CGI server parameters, query parameters,
   cookies and the parsed body. Like production, a body is parsed only for `POST`: a urlencoded form or a JSON object.
+  A JSON body past the factory's default limits (1 MiB, 64 levels) or malformed is left unparsed and reported by the
+  `waffle.body_error` attribute (*since `0.1.0-beta8`*).
   A relative URI is sent to `http://localhost`.
 - **`jsonRequest()`** sends `$data` as a JSON body. **`createRequest()` + `send()`** give full control — pass
   `REMOTE_ADDR` and other server parameters in `$server`. Multipart bodies are not built.

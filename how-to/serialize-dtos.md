@@ -101,7 +101,7 @@ public function create(OrderInput $input): OrderView
 - The `#[Dto]` parameter is built from the JSON body, through its constructor: every hook runs.
 - The returned DTO is written as the JSON response body.
 - A field that is missing, mistyped or refused by a hook answers **422** with its path (`email`,
-  `lines[2].quantity`); a body that is not JSON answers 400, one over 1 MiB answers 413.
+  `lines[2].quantity`); a body that is not JSON or nests past 64 levels answers 400, one over 1 MiB answers 413.
 - Unknown keys are ignored; an absent key takes the parameter's default, `null` if it is nullable, and is an error
   otherwise.
 

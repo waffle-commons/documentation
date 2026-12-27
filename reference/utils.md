@@ -18,6 +18,8 @@ Pure-function helper services used across the ecosystem. No I/O. No state across
 | `Waffle\Commons\Utils\Security\KeyMaterial` | The one rule for a configured secret (an HMAC or signing key), applied by auth, security, pipeline, telemetry and queue (*since `0.1.0-beta8`*). See [below](#keymaterial--the-rule-for-a-configured-secret). |
 | `Waffle\Commons\Utils\Codec\Base64Url` | Unpadded base64url (RFC 4648 §5), strict decode; the one copy the token, cookie and signed-wire paths share (*since `0.1.0-beta8`*). See [below](#base64url--unpadded-base64url). |
 | `Waffle\Commons\Utils\Http\DefaultPort` | The one table of a URI scheme's default port (*since `0.1.0-beta8`*). See [below](#defaultport--a-schemes-default-port). |
+| `Waffle\Commons\Utils\Http\LoggedRequestTarget` | What a log line records of a request's target: its path and its query's names, never a value (*since `0.1.0-beta8`*). |
+| `Waffle\Commons\Utils\Http\RequestBodyError` | How a request says that its body was not decoded (*since `0.1.0-beta8`*). See [below](#requestbodyerror--a-body-that-was-not-decoded). |
 | `Waffle\Commons\Utils\Error\ErrorCapture` | Runs a call with its warnings and notices kept quiet, without `@`, and returns the last one (*since `0.1.0-beta8`*). See [below](#errorcapture--warnings-without-). |
 
 The three `Service\*` classes are `final readonly`. None of them touch superglobals or filesystem state beyond what's passed to them explicitly. `Assert` has its own section below.
@@ -466,6 +468,24 @@ final readonly class DefaultPort
 `of()` and `isDefault()` read the full table (the schemes a PSR-7 URI omits the port for); `web()` answers only for
 the two schemes an HTTP client or server speaks.
 
+## `RequestBodyError` — a body that was not decoded
+
+*Since `0.1.0-beta8`.* `Waffle\Commons\Utils\Http\RequestBodyError` (`utils/src/Http/RequestBodyError.php`) names the
+request attribute, and its values, with which http's `GlobalsFactory` reports a JSON body it did not decode. The names
+live here because the code that answers the client (the kernel's argument resolver, your middleware or controller) must
+not import the factory.
+
+```php
+final readonly class RequestBodyError
+{
+    public const string ATTRIBUTE = 'waffle.body_error';
+    public const string MALFORMED_JSON = 'malformed_json'; // not valid JSON, or too deeply nested: a 400
+    public const string TOO_LARGE = 'too_large';           // longer than the factory decodes: a 413
+}
+```
+
+The limits and what each value means are in the [HTTP reference](http.md#globalsfactory--building-a-psr-7-serverrequest).
+
 ## `ErrorCapture` — warnings without `@`
 
 *Since `0.1.0-beta8`.* `Waffle\Commons\Utils\Error\ErrorCapture` (`utils/src/Error/ErrorCapture.php`) runs a call
@@ -513,11 +533,11 @@ if (!$created && !is_dir($directory)) {
 
 ## Worker-mode safety
 
-The three `Service\*` classes are `final readonly` with no constructor parameters and no instance state; `Assert` and its traits declare no properties at all and expose only `static` methods. Either way nothing survives a request — safe to share across worker requests, and in fact intended to be reused. `DtoShapeReader` is `final readonly` with no state and reflects on every call; `SystemClock`'s only field is its readonly time zone, and every `now()` reads the time again. `KeyMaterial`, `Base64Url`, `DefaultPort` and `ErrorCapture` are `final readonly` classes of static methods with no properties; `ErrorCapture`'s handler lives only for the duration of one `run()`.
+The three `Service\*` classes are `final readonly` with no constructor parameters and no instance state; `Assert` and its traits declare no properties at all and expose only `static` methods. Either way nothing survives a request — safe to share across worker requests, and in fact intended to be reused. `DtoShapeReader` is `final readonly` with no state and reflects on every call; `SystemClock`'s only field is its readonly time zone, and every `now()` reads the time again. `KeyMaterial`, `Base64Url`, `DefaultPort`, `LoggedRequestTarget` and `ErrorCapture` are `final readonly` classes of static methods with no properties, and `RequestBodyError` holds constants only; `ErrorCapture`'s handler lives only for the duration of one `run()`.
 
 ## What's deliberately *not* here
 
-- **HTTP helpers** — those live in `waffle-commons/http`. `DefaultPort` is the one exception: a constant table several components must agree on, with no message handling.
+- **HTTP helpers** — those live in `waffle-commons/http`. `DefaultPort`, `LoggedRequestTarget` and `RequestBodyError` are the exceptions: rules and names several components must agree on, with no message handling.
 - **Generic string / array manipulation** — PHP's standard library plus a recent runtime makes it unnecessary. (Input *validation & cleansing* is the deliberate exception — see [`Assert`](#assert--input-validation--cleansing).)
 - **Container interaction** — DI is `waffle-commons/container`'s job.
 - **Logging** — `waffle-commons/log`.

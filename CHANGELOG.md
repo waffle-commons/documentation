@@ -44,6 +44,9 @@ Released in lockstep with the Waffle Commons umbrella tag.
     `reference/telemetry.md`, `reference/auth.md` and the metrics how-to: a denial log names the client and the TCP
     peer, and a refused bearer token is logged and counted. `reference/security.md` and `tutorials/quick-start.md` give
     `SecurityMiddleware` its real arguments: a `SecureContainer`, which holds the subject resolver.
+  - `reference/http.md`, `reference/utils.md` (`RequestBodyError`, `LoggedRequestTarget`), `reference/core.md`,
+    `reference/testing.md`, `how-to/serialize-dtos.md` and the upgrade guide: a posted JSON body is decoded up to 1 MiB
+    and 64 levels, and one past that, or malformed, answers 413 or 400.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

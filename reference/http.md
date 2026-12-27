@@ -82,8 +82,11 @@ use Waffle\Commons\Contracts\Http\GlobalsFactoryInterface;
 
 class GlobalsFactory implements GlobalsFactoryInterface
 {
-    public const string BODY_ERROR_ATTRIBUTE = 'waffle.body_error';
-    public const string BODY_ERROR_MALFORMED_JSON = 'malformed_json';
+    public const string BODY_ERROR_ATTRIBUTE = RequestBodyError::ATTRIBUTE;           // 'waffle.body_error'
+    public const string BODY_ERROR_MALFORMED_JSON = RequestBodyError::MALFORMED_JSON; // 'malformed_json'
+    public const string BODY_ERROR_TOO_LARGE = RequestBodyError::TOO_LARGE;           // 'too_large'
+    public const int DEFAULT_MAX_JSON_BYTES = 1_048_576;
+    public const int DEFAULT_MAX_JSON_DEPTH = 64;
 
     /**
      * @param (callable(): StreamInterface)|null $bodyStreamFactory
@@ -94,6 +97,8 @@ class GlobalsFactory implements GlobalsFactoryInterface
         ?ServerRequestHeadersMapper $headersMapper = null,
         ?ServerRequestUriMapper $uriMapper = null,
         ?string $uploadBaseDir = null,   // SEC-03: containment root for $_FILES-derived UploadedFile
+        int $maxJsonBytes = self::DEFAULT_MAX_JSON_BYTES, // at least 1, else InvalidArgumentException
+        int $maxJsonDepth = self::DEFAULT_MAX_JSON_DEPTH, // 1 to 2147483647, else InvalidArgumentException
     );
 
     public function createFromGlobals(): ServerRequestInterface;
@@ -102,17 +107,36 @@ class GlobalsFactory implements GlobalsFactoryInterface
 
 `createFromGlobals()` reads `$_SERVER`, `$_GET`, `$_POST`, `$_COOKIE`, `$_FILES`, and `php://input` (the body factory is injectable for tests). The result is a fully populated `Waffle\Commons\Http\ServerRequest`. The `$_FILES` tree is normalised by `UploadedFilesNormalizer`, header and URI reconstruction are delegated to `ServerRequestHeadersMapper` / `ServerRequestUriMapper` (all default to fresh instances). `$uploadBaseDir` seeds the default normaliser so every constructed `UploadedFile` enforces `moveTo()` containment; it is ignored when an explicit normalizer is supplied.
 
-**A body that does not parse** (*since `0.1.0-beta8`*). When a JSON body is not valid JSON, the parsed body stays
-`null`, as for an empty body, and the request carries the attribute `GlobalsFactory::BODY_ERROR_ATTRIBUTE`
-(`waffle.body_error`) set to `GlobalsFactory::BODY_ERROR_MALFORMED_JSON` (`malformed_json`). The attribute is
-absent when the body parsed or was empty, so a `null` parsed body without it still means "no body content"
-(PSR-7). The factory runs before the PSR-15 pipeline, so it reports instead of throwing; nothing in the framework
-reads the attribute yet, so a controller or middleware that needs a body answers `400` itself when it is set:
+**A body that does not parse** (*since `0.1.0-beta8`*). The factory runs before the PSR-15 pipeline, so before
+authentication and the rate limiter. It decodes a posted JSON body only up to `$maxJsonBytes` and `$maxJsonDepth`, and
+it reports a body it did not decode instead of throwing: the parsed body stays `null`, as for an empty body, and the
+request carries the attribute `waffle.body_error`
+([`RequestBodyError`](utils.md#requestbodyerror--a-body-that-was-not-decoded) in utils):
+
+| Value | The body | Status to answer |
+| :--- | :--- | :--- |
+| `malformed_json` | is not valid JSON, or nests deeper than `$maxJsonDepth` | `400` |
+| `too_large` | is longer than `$maxJsonBytes` (reading stops one byte past it) | `413` |
+
+The attribute is absent when the body parsed or was empty, so a `null` parsed body without it still means "no body
+content" (PSR-7). The raw body is back at its start in every case. `$maxJsonDepth` counts levels as `json_decode()`
+does, the innermost value included: 64 fits 63 nested lists or objects.
+
+A `#[Dto]` parameter answers for you: a registered serializer decodes the raw body within its own limits, and without
+one the argument resolver throws `Waffle\Exception\UndecodedBodyException` with the status above. A controller that
+reads the body itself checks the attribute:
 
 ```php
-if ($request->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE) !== null) {
-    throw new \InvalidArgumentException('The request body is not valid JSON.'); // rendered as a 400
+if ($request->getAttribute(RequestBodyError::ATTRIBUTE) === RequestBodyError::TOO_LARGE) {
+    return $this->responseFactory->createResponse(413);
 }
+```
+
+To accept longer documents, raise the limit where `public/index.php` builds the factory, and the serializer's with it:
+
+```php
+$globals = new GlobalsFactory(maxJsonBytes: 5_242_880);
+$serializer = new Serializer($normalizers, new JsonCodec(maxBytes: 5_242_880));
 ```
 
 **Methods** (*since `0.1.0-beta8`*). `Request` and `ServerRequest` refuse a method that is not an RFC 9110 token
