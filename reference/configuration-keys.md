@@ -81,7 +81,7 @@ Read by the skeleton's `App\Factory\RateLimitFactory`. See [How to: Rate-Limit R
 | `waffle.security.rate_limit.pre_auth.period_seconds` | int | `60` | `60` | |
 | `waffle.security.rate_limit.probes.enabled` | bool | `true` | on | The bucket for `/readyz` alone, one per instance and source address, mounted directly ahead of `ProbeMiddleware`: each readiness call queries the database. Always fails open, whatever `on_storage_failure` says; `/healthz` never counts. `false` removes it alone. *Added `0.1.0-beta8`.* |
 | `waffle.security.rate_limit.probes.capacity` | int | `60` | `60` | One probe a second. Size it for every caller sharing one source address (the kubelet, a monitor on the same node). |
-| `waffle.security.rate_limit.probes.instance` | string | not set | the host name | What separates one instance's bucket from another's. Set it only when instances share a host name. *Added `0.1.0-beta8`.* |
+| `waffle.security.rate_limit.probes.instance` | string | not set | the host name | What separates one instance's bucket from another's. Set it only when instances share a host name: the `hostNetwork` pods of one node, or two pods of one name in different namespaces on one Redis. *Added `0.1.0-beta8`.* |
 | `waffle.security.rate_limit.probes.period_seconds` | int | `60` | `60` | |
 
 Every bucket needs `waffle.security.rate_limit.enabled: true`. A Redis outage applies `on_storage_failure` (the probe
