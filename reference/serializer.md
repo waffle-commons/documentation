@@ -216,14 +216,14 @@ running process can write (the directory, the manifest or a listed file), or tha
 refused with a log line, and the interpreted provider serves instead. Compile at image build, into a directory the
 worker user cannot write; a worker running as root can write every file, so it never loads a protected build. In
 development, where one user compiles and serves, turn it off
-(`requireWriteProtected: !in_array($env, ['dev', 'test'], true)`, as the kernel does for the compiled container). A manifest larger than
-`MAX_MANIFEST_BYTES` is not read, and the build is not loaded.
+(`requireWriteProtected: !in_array($env, ['dev', 'test'], true)`). A manifest larger than `MAX_MANIFEST_BYTES` is not
+read, and the build is not loaded.
 
 `CompiledNormalizerLoader::load()` returns the compiled index when `WAFFLE_AOT=1` and the generated files load, backed
 by the interpreted provider for any DTO the build did not cover (`FallbackNormalizerProvider`). Otherwise — the flag
 off, the files missing or broken — it returns the interpreted provider, with a log line saying why. Every successful
 load also logs that the build is not checked against the current code: re-run `serializer:compile` after any change to
-a DTO, as for `container:compile` ([AOT reference](aot.md)).
+a DTO ([How to: Enable AOT](../how-to/enable-aot.md)).
 
 ```php
 final readonly class NormalizerCompiler

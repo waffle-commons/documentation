@@ -511,7 +511,8 @@ final readonly class ConnectionPoolHealthCheck implements HealthCheckInterface
 ```
 
 A pool that cannot lease, or a connection that fails or throws on `isAlive()`, reports down, with the
-reason in the private report. See
+reason in the private report. A critical check on a database that every instance shares takes them all out of the
+load balancer at once when it restarts: the template apps pass `critical: false`. See
 [pipeline.md](pipeline.md#orchestrator-probes-ops-0102).
 
 ## Warmup — `Waffle\Commons\Data\Warmup\QueryWarmer`

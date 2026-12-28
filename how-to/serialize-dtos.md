@@ -131,8 +131,8 @@ php bin/waffle serializer:compile --source=src   # the workspace keeps its code 
 and run the application with `WAFFLE_AOT=1`, as a user that cannot write those files: outside `dev` and `test` the
 loader of step 1 refuses a build the worker can write. The files land in `var/cache/serializer`. A DTO the build missed still
 works, through the interpreted fallback, and a missing or broken build falls back entirely, with a log line saying why.
-The build is not checked against the code at run time: **re-run the command after any change to a DTO**, as for
-`container:compile` ([How to Enable AOT](enable-aot.md)).
+The build is not checked against the code at run time: **re-run the command after any change to a DTO**
+([How to Enable AOT](enable-aot.md)).
 
 ## 5. Refuse clients that do not accept JSON (optional)
 

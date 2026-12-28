@@ -47,7 +47,7 @@ Settles the kernel's environment: the `waffle.env` configuration key, else the `
 
 ### `configure(): void`
 
-Runs once after `boot()` (guarded by `$booted`). Scans the `waffle.paths.services` / `waffle.paths.controllers` config directories via `ContainerFactory`. Builds the `System` binding. Registers a default `ControllerDispatcher` under `RequestHandlerInterface` **only when that slot is empty** — the lookup is `has()`-gated and idempotent, so a pre-registered terminal handler is left untouched. Calls `$container->lock()` if available, then hands the locked container to `CompiledContainerLoader` — under `WAFFLE_AOT=1` with a valid artifact it swaps in the reflection-free `CompiledContainer`; on any miss the runtime container is returned unchanged (RFC-019 mandatory fallback).
+Runs once after `boot()` (guarded by `$booted`). Scans the `waffle.paths.services` / `waffle.paths.controllers` config directories via `ContainerFactory`. Builds the `System` binding. Registers a default `ControllerDispatcher` under `RequestHandlerInterface` **only when that slot is empty** — the lookup is `has()`-gated and idempotent, so a pre-registered terminal handler is left untouched. Calls `$container->lock()` if available, then hands the locked container to `CompiledContainerLoader`, which swaps in a compiled container when `WAFFLE_AOT=1` and one exists, and otherwise returns the runtime container unchanged. That last step is deprecated since `0.1.0-beta8` and removed in `1.0.0-RC1` ([aot.md](aot.md#deprecated-the-compiled-container-and-the-route-export)).
 
 ### `handle(ServerRequestInterface): ResponseInterface`
 

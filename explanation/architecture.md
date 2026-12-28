@@ -25,7 +25,7 @@ The payoff of the perimeter is substitution: any component can be replaced by an
 | **Platform services** | `event-dispatcher` · `log` · `error-handler` · `cache` | PSR-14 events with `#[AsEventListener]` discovery; PSR-3 JSON stream logger; RFC 7807 error rendering; PSR-6/16 caching with stampede protection. |
 | **Security & identity** | `security` · `auth` | Fail-closed ABAC (`#[Voter]` / `#[PublicAccess]`), stateless HMAC CSRF, fail-closed CORS; the Universal Authentication Bridge (RFC-021) — OAuth2/OIDC, JWT, gateway assertions, API keys, WebAuthn passkeys. |
 | **Data** | `data` | The Universal Data & Persistence Layer (RFC-022): backend-agnostic query AST, per-engine compilers, stateless repositories, memory-resident connection pools, forward-only migrations. |
-| **CLI** | `console` | Zero-magic command runtime: `db:migrate`, `route:list`, the `make:*` scaffolding makers, and the AOT compilers. |
+| **CLI** | `console` | Zero-magic command runtime: `db:migrate`, `route:list` and the `make:*` scaffolding makers. |
 | **Runtime & kernel** | `runtime` · `waffle` | The FrankenPHP worker loop (classic SAPI fallback); the kernel facade — `AbstractKernel`, controller dispatch, argument resolution. |
 | **Observability** | `telemetry` · `telemetry-otel` | SDK-free Prometheus metrics behind the fail-closed `/waffle-metrics` endpoint; the opt-in OpenTelemetry tracing bridge. |
 | **Async** | `async` | Fiber-based finish-request task deferral under a bounded per-request budget. |
@@ -51,7 +51,7 @@ The kernel is **event-driven** (PSR-14) around that spine. Lifecycle events allo
 
 ## Ahead-of-Time compilation
 
-The first request a fresh worker serves pays the full bootstrap bill: reflection-based container wiring and `#[Route]` discovery. The wiring is deterministic per build, so Beta-5 moves it into an explicit build step (RFC-019): `container:compile` emits a reflection-free compiled container proven graph-identical to the runtime one. Routes are read once per worker, before its first request, into an O(depth) trie. The compiled container is consulted only when the operator sets `WAFFLE_AOT=1`, and a missing or corrupt artifact degrades to the reflection path with a logged warning — the fast path can only ever be *faster*, never *different*. See [Ahead-of-Time Compilation](aot-compilation.md), and the broader [Performance Strategy](performance.md) it belongs to.
+A resident worker wires each service by reflection once, when something first asks for it, and reads the `#[Route]` attributes once, before its first request, into an O(depth) trie. What every request would repeat can be compiled (RFC-019): `serializer:compile` writes one normalizer per DTO at build time, and `WAFFLE_AOT=1` serves them. A build that is missing or damaged degrades to the interpreted serializer with a logged warning — the fast path can only ever be *faster*, never *different*. The compiled container of Beta-5 is deprecated since `0.1.0-beta8`: it saved nothing under the kernel. See [Ahead-of-Time Compilation](aot-compilation.md), and the broader [Performance Strategy](performance.md) it belongs to.
 
 ## What holds it together
 

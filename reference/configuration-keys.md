@@ -26,15 +26,15 @@ random per-process value.
 
 | Key | Type | Template value | Default | Read by |
 | :--- | :--- | :--- | :--- | :--- |
-| `waffle.env` | string | `%env(APP_ENV)%` | the `APP_ENV` process variable, else `prod` | waffle's `AbstractKernel::boot()`, once per worker: the kernel's environment, which decides the compiled container's write protection (relaxed in `dev` and `test` only, see [aot.md](aot.md)). With the key absent or empty, the kernel reads `APP_ENV` from the process environment, then falls back to `prod`; that fallback stays through 1.x (*since `0.1.0-beta8`*; before, the kernel read only the process environment). A value that is not a string refuses the boot. Also read by `MetricsFactory` (when the factory is given no environment) and the demo `AuthDemoController`. |
+| `waffle.env` | string | `%env(APP_ENV)%` | the `APP_ENV` process variable, else `prod` | waffle's `AbstractKernel::boot()`, once per worker: the kernel's environment, which decides the write protection of the deprecated compiled container (relaxed in `dev` and `test` only, see [aot.md](aot.md)). With the key absent or empty, the kernel reads `APP_ENV` from the process environment, then falls back to `prod`; that fallback stays through 1.x (*since `0.1.0-beta8`*; before, the kernel read only the process environment). A value that is not a string refuses the boot. Also read by `MetricsFactory` (when the factory is given no environment) and the demo `AuthDemoController`. |
 | `waffle.trusted_hosts` | list<string> | `[localhost]` | `[]` | `AppKernelFactory` → `TrustedHostMiddleware`. The `TRUSTED_HOSTS` environment variable (comma-separated) replaces the list when it is set. In production an empty list refuses the boot (`allowEmpty: false`); in `dev` and `test` it disables the check. |
 
 ## Probes and shutdown — OPS-01/02
 
 | Key | Type | Template value | Default | Read by |
 | :--- | :--- | :--- | :--- | :--- |
-| `waffle.health.required` | list<string> | `[db.pool]` | `[]` | `AppKernelFactory` → `ReadinessProbe`. A listed probe is critical; a listed name with no registered probe makes the pod not ready. |
-| `waffle.health.drain_marker` | string | `/tmp/waffle-draining` | `null` (no marker) | `AppKernelFactory` → `ReadinessProbe`. While the file exists, `/readyz` answers 503. |
+| `waffle.health.required` | list<string> | `[]` | `[]` | `HealthFactory` → `ReadinessProbe`. A listed probe is critical; a listed name with no registered probe makes the pod not ready. The skeleton requires none: a database that every instance shares would take them all out at once when it restarts. |
+| `waffle.health.drain_marker` | string | `/tmp/waffle-draining` | `null` (no marker) | `HealthFactory` → `ReadinessProbe`. While the file exists, `/readyz` answers 503. |
 
 ## Telemetry access — metrics and the readiness report
 
@@ -141,7 +141,7 @@ The bounds come from `RetryPolicy`, `TimeoutPolicy` and `CircuitBreakerPolicy` i
 | `waffle.paths.services` | string | `src/Service` | none | `AbstractKernel` (container discovery, under the application root, as above). |
 | `waffle.paths.event_listeners` | string | `src/EventListener` | none | `EventListenerDiscovery`, under `APP_ROOT` like the two keys above. *Fixed in `0.1.0-beta7`:* the template pointed at `app/EventListener`, which the skeleton does not have, and the path was not resolved under `APP_ROOT`. |
 | `waffle.paths.root` | string | not set | the `APP_ROOT` constant | `AbstractKernel` itself: the application root. The preferred way to name it: the `APP_ROOT` constant stays a fallback throughout 1.x. With neither, the boot throws `InvalidConfigurationException`. *Added `0.1.0-beta8`.* |
-| `waffle.paths.compiled_container` | string | not set | `var/cache/CompiledContainer.php` | `AbstractKernel` itself: the AOT container artifact, absolute or relative to the root. Outside `dev` and `test` the loader refuses an artifact the worker could rewrite and boots on reflection. See [How to: Enable AOT](../how-to/enable-aot.md). *Added `0.1.0-beta8`.* |
+| `waffle.paths.compiled_container` | string | not set | `var/cache/CompiledContainer.php` | `AbstractKernel` itself: where the deprecated compiled container is, absolute or relative to the root. Outside `dev` and `test` the loader refuses a file the worker could rewrite. *Added in `0.1.0-beta8` and removed in `1.0.0-RC1`*, with the compiled container ([aot.md](aot.md#deprecated-the-compiled-container-and-the-route-export)). |
 
 ## Cache — RFC-013
 

@@ -93,7 +93,7 @@ interface ContainerInterface extends PsrContainerInterface, ResettableInterface
 }
 ```
 
-- `get()` returns `object` since `0.1.0-beta8`: PSR-11 types an entry as any value, but a Waffle container holds services, so every entry is an object and callers narrow it with `instanceof`. A factory result that is not an object throws a `ContainerExceptionInterface`. It throws `NotFoundExceptionInterface` when no entry is registered and the id names no autowirable class, and `ContainerExceptionInterface` when the entry cannot be built. An implementation declares `get(string $id): object`; a container compiled by beta7 must be rebuilt with `container:compile`.
+- `get()` returns `object` since `0.1.0-beta8`: PSR-11 types an entry as any value, but a Waffle container holds services, so every entry is an object and callers narrow it with `instanceof`. A factory result that is not an object throws a `ContainerExceptionInterface`. It throws `NotFoundExceptionInterface` when no entry is registered and the id names no autowirable class, and `ContainerExceptionInterface` when the entry cannot be built. An implementation declares `get(string $id): object`.
 - `has()` is true when an entry is registered under the id, or the id names a class the container can autowire. True does not promise that `get()` succeeds.
 - `set()` takes `object|string` since `0.1.0-beta8`: a `Closure` is a factory (called once with the container, then memoised), any other object is the shared instance, a string is a class name to autowire. The `callable` arm is gone. It throws a `ContainerExceptionInterface` when registration is closed (the container is locked) or the id is a protected core service. An implementation may accept a wider type.
 - `reset()` resets every built service that implements `ResettableInterface`, each in isolation: a throwing `reset()` never skips the services after it, and the first failure is rethrown once every service was reset. Registrations and the lock are left as they are. The kernel calls it after every request.
@@ -116,7 +116,7 @@ interface LockableContainerInterface extends ContainerInterface
 
 ### `Waffle\Commons\Contracts\Container\CompilableContainerInterface`
 
-*Added in `0.1.0-beta8`; `@internal`, outside the BC promise (`contracts/BC-POLICY.md`).*
+*Added in `0.1.0-beta8`; `@internal`, outside the BC promise (`contracts/BC-POLICY.md`). **Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`**, with the compiled container it serves ([aot.md](aot.md#deprecated-the-compiled-container-and-the-route-export)).*
 
 ```php
 interface CompilableContainerInterface extends ContainerInterface
@@ -130,7 +130,7 @@ The build-time seam the AOT compiler reads instead of reflecting a container's p
 
 ### `Waffle\Commons\Contracts\Container\CompiledContainerInterface`
 
-*Added in Beta-5 (RFC-019 / AOT); `@internal` since `0.1.0-beta8`.* Marker contract — `extends ContainerInterface` with no extra methods — identifying an ahead-of-time compiled container so the boot path can distinguish it from the reflection-based one. See [aot.md](aot.md).
+*Added in Beta-5 (RFC-019 / AOT); `@internal` since `0.1.0-beta8`. **Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`.*** Marker contract — `extends ContainerInterface` with no extra methods — identifying an ahead-of-time compiled container so the boot path can distinguish it from the reflection-based one. See [aot.md](aot.md).
 
 ### Container exceptions
 

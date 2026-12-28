@@ -74,6 +74,13 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `how-to/make-outbound-calls-resilient.md` (new step 4: the five values that decide what an upstream's outage costs
     your own pages), `reference/data.md`, `reference/contracts.md`, `reference/http-client.md`,
     `reference/configuration-keys.md` and the upgrade guide: a circuit also opens on a run of failures.
+  - The compiled container and `route:compile` are deprecated, so the AOT pages are rewritten around what stays, the
+    compiled normalizers: `explanation/aot-compilation.md` (why), `how-to/enable-aot.md` (compile, check the log, leave
+    the compiled container) and `reference/aot.md` (one section for all that `1.0.0-RC1` removes). The upgrade guide
+    no longer asks for a rebuilt container, and no page promises a faster cold start.
+  - `how-to/run-on-kubernetes.md`, `reference/configuration-keys.md`, `reference/pipeline.md`, `reference/data.md` and
+    the upgrade guide: the template apps no longer require the database in `/readyz`, since a database that every
+    instance shares took them all out of the load balancer at once.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

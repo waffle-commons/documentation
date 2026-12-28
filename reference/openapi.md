@@ -66,8 +66,8 @@ final readonly class OpenApiGenerator
 }
 ```
 
-`generate()` takes the routes `RouterInterface::getRoutes()` returns — the metadata `route:list` and `route:compile`
-read — and reflects on each controller method, at build time only. The output validates against the official
+`generate()` takes the routes `RouterInterface::getRoutes()` returns — the metadata `route:list` reads — and reflects
+on each controller method, at build time only. The output validates against the official
 OpenAPI 3.1 JSON Schema: the component's tests check it, and both template apps' documents pass.
 
 **What each route becomes:**

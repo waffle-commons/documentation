@@ -49,20 +49,20 @@ public function reset(): void;
 
 ```php
 public function lock(): void;               // LockableContainerInterface
-public function classDefinitions(): array;  // CompilableContainerInterface — array<string, string>
+public function classDefinitions(): array;  // deprecated — CompilableContainerInterface, array<string, string>
 ```
 
-`lock()` closes registration: `set()` then throws `ContainerException`. A second call leaves it locked; `reset()` never unlocks it. With the strict compliance scan on, `lock()` first runs the scan and throws `ComplianceException` (which extends `ContainerException`). `classDefinitions()` returns the ids whose definition is a class name, mapped to that class name (what `container:compile` reads); closures and instances are left out.
+`lock()` closes registration: `set()` then throws `ContainerException`. A second call leaves it locked; `reset()` never unlocks it. With the strict compliance scan on, `lock()` first runs the scan and throws `ComplianceException` (which extends `ContainerException`). `classDefinitions()` returns the ids whose definition is a class name, mapped to that class name; closures and instances are left out. Only `container:compile` reads it: it is **deprecated since `0.1.0-beta8`** and removed in `1.0.0-RC1`, with the compiled container ([aot.md](aot.md#deprecated-the-compiled-container-and-the-route-export)).
 
 ### Beyond the interface — `memoise()`
 
-Added in 0.1.0-beta7. Not part of the contract:
+Added in 0.1.0-beta7; **deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`**, with the compiled container, its only caller. Not part of the contract:
 
 ```php
 public function memoise(string $id, Closure $build): object|string|null;
 ```
 
-It returns the instance the container holds for `$id`. The first time, it builds that instance with `$build` (under the same circular-dependency guard as `get()`, which throws `ContainerException`) and keeps it. `get()` builds through it, and so does a compiled container ([`reference/aot`](aot.md)) for the services it wires without reflection. Whichever path resolves an id first, every later resolution returns that instance, and `reset()` covers it once. It stores instances, never definitions, so it keeps working after `lock()`, but only for an id the container can resolve: an unknown id throws `NotFoundException`, as in `get()`, so it cannot add a service after `lock()`.
+It returns the instance the container holds for `$id`. The first time, it builds that instance with `$build` (under the same circular-dependency guard as `get()`, which throws `ContainerException`) and keeps it. A compiled container ([`reference/aot`](aot.md)) builds through it the services it wires without reflection. Whichever path resolves an id first, every later resolution returns that instance, and `reset()` covers it once. It stores instances, never definitions, so it keeps working after `lock()`, but only for an id the container can resolve: an unknown id throws `NotFoundException`, as in `get()`, so it cannot add a service after `lock()`.
 
 ## Resolution algorithm — `get($id)`
 

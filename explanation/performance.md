@@ -13,7 +13,7 @@ The framework structure is "Preloading-Friendly".
 - Using `opcache.preload` in your `php.ini` ensures that all core classes are available instantly, reducing I/O and CPU usage.
 
 ## Ahead-of-Time Compilation
-Complementing OPcache preloading, [Ahead-of-Time Compilation](aot-compilation.md) (opt-in via `WAFFLE_AOT=1`) moves deterministic container-wiring work out of the first-request path — a reflection-free compiled container — so the first request after a boot skips that work too.
+[Ahead-of-Time Compilation](aot-compilation.md) (opt-in via `WAFFLE_AOT=1`) removes work that each request would repeat: DTOs are read and written as JSON by classes generated at build time instead of by reflection. The container and the routes need no such step, because a resident worker resolves each of them once.
 
 ## Memory-bounded HTTP proxying (FinOps)
 

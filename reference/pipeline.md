@@ -253,7 +253,8 @@ final readonly class ReadinessProbe
 
 The probes shipped by components are `Data\Health\ConnectionPoolHealthCheck` (`db.pool`, critical),
 `Cache\Health\CacheHealthCheck` (`cache`, not critical) and `Queue\Health\StreamsHealthCheck` (`queue`,
-critical); the contract is in [contracts.md](contracts.md#health-checks-ops-01).
+critical). Each takes a `critical` argument: the template apps register them all as not critical, so that
+`waffle.health.required` alone decides. The contract is in [contracts.md](contracts.md#health-checks-ops-01).
 
 ## Conventional ordering (Beta-1)
 

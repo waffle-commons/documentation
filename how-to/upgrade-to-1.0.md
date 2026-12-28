@@ -50,28 +50,25 @@ it:
 | `symfony/serializer`, required by `waffle-commons/auth` | `^8.1` | `~8.1.15 \|\| ^8.2.2` | The same. 8.2.0 and 8.2.1 are affected too. |
 | `symfony/http-client`, required by `waffle-commons/telemetry-otel` | `^8.1` | `~8.1.15 \|\| ^8.2.2` | The same. 8.2.0 and 8.2.1 are affected too. |
 
-## 2. Rebuild the compiled artefacts
+## 2. Drop the compiled container, rebuild the normalizers
 
-An artefact compiled by beta7 does not fit beta8. Rebuild both wherever you build them (the image build, a
-deploy step):
+This section concerns applications that run with `WAFFLE_AOT=1` or that run a `*:compile` command.
+
+- **The compiled container is retired.** Take `container:compile` out of your build and delete the file it wrote. It is
+  not harmless: a container compiled by beta7 declares `get(): mixed`, which beta8's `ContainerInterface::get(): object`
+  refuses, so with `WAFFLE_AOT=1` PHP stops when it loads the class. You lose nothing: under the kernel, the compiled
+  container handed every service back to the runtime container.
+- **So is `route:compile`.** The router reads the routes from the code at every worker boot, and ignores both what that
+  command wrote and the `waffle.routes.*` keys earlier versions left in the cache.
+- **Rebuild the compiled normalizers.** Those of beta7 have no `serializer-manifest.json`, so the loader leaves the
+  interpreted serializer in place and logs a warning. Compile them into a directory the worker user cannot write:
+  outside `dev` and `test`, the loader refuses files the worker could rewrite.
 
 ```bash
-php bin/waffle container:compile build/aot/CompiledContainer.php   # the path waffle.paths.compiled_container names
-php bin/waffle serializer:compile --source=src
+php bin/waffle serializer:compile --source=src --output=build/serializer   # the directory your loader reads
 ```
 
-What happens to an artefact that is not rebuilt:
-
-- **The compiled container** declares `get(): mixed`, which beta8's `ContainerInterface::get(): object` refuses. PHP
-  stops when it loads the class, and the loader's fallback to the reflection container cannot catch that.
-- **The routes** need nothing. The router reads them from the code at every worker boot, and ignores both what
-  `route:compile` wrote and the `waffle.routes.*` keys earlier versions left in the cache.
-- **The compiled normalizers** have no `serializer-manifest.json`, so the loader leaves the interpreted serializer in
-  place and logs a warning.
-
-Compile into a directory the worker user cannot write. Outside `dev` and `test`, the kernel does not load a compiled
-container the worker could rewrite: it logs a warning and boots on the reflection container. See
-[How to Enable AOT](enable-aot.md) and the [AOT reference](../reference/aot.md).
+[How to Enable AOT](enable-aot.md) gives both procedures step by step.
 
 ## 3. Fix what no longer loads
 
@@ -231,6 +228,10 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
   bucket stops the address for one period. `pre_auth.capacity` is now 10 refusals a minute: lower the 120 of an
   earlier `config/app.yaml` ([rate-limit how-to](rate-limit-requests.md)).
 - **Each instance has its own `/readyz` bucket**, so instances probed from one address no longer share one.
+- **A database that is down no longer makes the instance unready.** `waffle.health.required` is empty, and
+  `HealthFactory` builds the `db.pool` check with `critical: false`. In a project created earlier, make both changes:
+  the check is critical unless told otherwise, so an empty list alone changes nothing. To keep the old behaviour, list
+  `db.pool` ([Kubernetes how-to](run-on-kubernetes.md#1-point-the-probes-at-healthz-and-readyz)).
 - **Denial logs name the client.** The kernel factory gives `RateLimitFactory::clientIp()` to the authentication, CSRF
   and security middlewares, the probes and `/waffle-metrics`: behind the `trusted_proxies`, `ip` is the client and
   `peer` the proxy.
@@ -273,6 +274,7 @@ find them. The most common replacements:
 | waffle's `Waffle\Exception\ValidationException`, runtime's `Exception\ValidationException` | Throw `Waffle\Commons\Utils\Exception\ValidationException`; catch the contract `Exception\Validation\ValidationExceptionInterface`. |
 | waffle's `Waffle\Exception\RouteNotFoundException` | Catch the contract `Routing\Exception\RouteNotFoundExceptionInterface`. |
 | `#[Broadcast]` and the write-hook broadcast (contracts' `Reactive\*`; waffle's `RequestBroadcastBuffer`, `SseBroadcastTransport`, `BroadcastFlushListener`) | Nothing in 1.0: dispatch an explicit event and push server-sent events from its listener. A hub-tested design is planned for 1.1. |
+| `container:compile`, `route:compile` and what they use: console's two commands, `ContainerCompiler` and `CompilerException`; contracts' `CompilableContainerInterface` and `CompiledContainerInterface`; `Container::classDefinitions()` and `memoise()`; `SecureContainer::classDefinitions()`; routing's `RouteTrie::toArray()`, `fromArray()`, `isCompatible()` and `FORMAT`, `TrieArtifact` and `IncompatibleRouteTrieException` | Nothing: remove them from your build and your code (section 2). |
 | `#[Route(arguments: …)]` and routing's `Attribute\Argument` | Remove them: discovery reads the arguments from the method signature. At `1.0.0-RC1`, `arguments:` fails as an unknown named parameter. |
 | `new Router($directory, $cache)` | `new Router($directory)`: the router no longer uses a cache. With a tracer, `new Router($directory, tracer: $tracer)`. |
 | `CsrfTokenManagerInterface::refresh()`, `hasValid()`, `revoke()` | `issue()` for the first two; rotate the signing secret instead of `revoke()`. |
@@ -308,7 +310,7 @@ release, keeps working until the end of the major version, and is removed only i
 2. Your static analysis and your test suite pass, with deprecations displayed.
 3. The application boots with `APP_ENV=dev`, where the compliance scan runs, and with your production settings in a
    staging environment, where the boot checks of sections 4 and 6 run.
-4. With `WAFFLE_AOT=1`, the log holds no `falling back to the reflection container` warning.
+4. With `WAFFLE_AOT=1`, the log holds no `falling back to the interpreted serializer` warning.
 5. If your project has the igor-php audit, `composer igor` reports 0 KO.
 
 > *Checked against the `0.1.0-beta8` source of each component, on PHP 8.5.13.*
