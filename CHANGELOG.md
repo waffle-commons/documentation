@@ -83,6 +83,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
     instance shares took them all out of the load balancer at once.
   - `reference/routing.md`, `how-to/routing.md` and the upgrade guide: a method that carries `#[Route]` in a class that
     does not stops the boot (`MissingClassRouteException`).
+  - `reference/configuration-keys.md`, `how-to/rate-limit-requests.md` and the upgrade guide: the skeleton refuses a
+    Redis address that names a database.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

@@ -235,6 +235,10 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
   `HealthFactory` builds the `db.pool` check with `critical: false`. In a project created earlier, make both changes:
   the check is critical unless told otherwise, so an empty list alone changes nothing. To keep the old behaviour, list
   `db.pool` ([Kubernetes how-to](run-on-kubernetes.md#1-point-the-probes-at-healthz-and-readyz)).
+- **A Redis address that names a database stops the boot.** The pool of the rate limiter, the circuit breakers and the
+  passkeys always uses database 0, and ignored the end of `redis://host:6379/2`. `RedisPoolFactory` now refuses it, as
+  it does a fragment or an option. The cache's `?timeout=…&read_write_timeout=…` still passes. Give each application
+  that shares a Redis its own `redis_prefix` instead.
 - **Denial logs name the client.** The kernel factory gives `RateLimitFactory::clientIp()` to the authentication, CSRF
   and security middlewares, the probes and `/waffle-metrics`: behind the `trusted_proxies`, `ip` is the client and
   `peer` the proxy.

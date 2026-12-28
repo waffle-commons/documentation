@@ -73,7 +73,7 @@ Read by the skeleton's `App\Factory\RateLimitFactory`. See [How to: Rate-Limit R
 | `waffle.security.rate_limit.period_seconds` | int | `60` | `60` | Full refill time, 1 to 86 400. |
 | `waffle.security.rate_limit.on_storage_failure` | string | `open` | `open` | `open` or `closed` (`StorageFailureMode`); an unknown value means `open`. |
 | `waffle.security.rate_limit.trusted_proxies` | list<string> | `[]` | `[]` | Proxy addresses or CIDR ranges whose `X-Forwarded-For` is read: for the buckets, and for the client each denial log names. A non-string entry is ignored; a malformed one refuses the boot. |
-| `waffle.security.rate_limit.redis_dsn` | string | `%env(REDIS_DSN)%` | `redis://127.0.0.1:6379` | `redis://[:password@]host[:port]`. *Added `0.1.0-beta7`.* |
+| `waffle.security.rate_limit.redis_dsn` | string | `%env(REDIS_DSN)%` | `redis://127.0.0.1:6379` | `redis[s]://[[user]:password@]host[:port]`, database 0. A database index (`/2`), a fragment or any option but the cache's two time limits refuses the boot (*since `0.1.0-beta8`*): it used to be ignored. *Added `0.1.0-beta7`.* |
 | `waffle.security.rate_limit.redis_prefix` | string | not set | `waffle:ratelimit:` | The Redis key prefix of every bucket; give each application sharing one Redis its own. |
 | `waffle.security.rate_limit.ipv6_prefix_length` | int | not set | `64` (`RateLimitMiddleware::DEFAULT_IPV6_PREFIX_LENGTH`) | Every bucket counts an IPv6 client by this prefix, 1 to 128 (outside refuses the boot). IPv4 clients count by their address. *Added `0.1.0-beta8`.* |
 | `waffle.security.rate_limit.pre_auth.enabled` | bool | `true` | on | The bucket mounted just before `AuthenticationMiddleware`: it counts refused credentials, per client IP. An accepted credential, or a request without one, costs nothing. `false` removes it alone. *Added `0.1.0-beta8`.* |
@@ -108,7 +108,7 @@ Read by the skeleton's `App\Factory\HttpClientFactory`; a missing key takes the 
 | `waffle.http_client.breaker.window_seconds` | int | `60` | `60` | 1 to 3 600; keep it at least `total_timeout_ms` |
 | `waffle.http_client.breaker.cool_down_seconds` | int | `30` | `30` | 1 to 3 600 |
 | `waffle.http_client.breaker.half_open_trials` | int | `1` | `1` | 1 to 10 |
-| `waffle.http_client.breaker.redis_dsn` | string | `%env(REDIS_DSN)%` | `redis://127.0.0.1:6379` | *Added `0.1.0-beta7`.* |
+| `waffle.http_client.breaker.redis_dsn` | string | `%env(REDIS_DSN)%` | `redis://127.0.0.1:6379` | The same rule as `waffle.security.rate_limit.redis_dsn`. *Added `0.1.0-beta7`.* |
 
 The bounds come from `RetryPolicy`, `TimeoutPolicy` and `CircuitBreakerPolicy` in `waffle-commons/contracts` (`contracts/BC-POLICY.md` states what is stable). A value outside its range, or a base delay above the cap, or a cap above the budget, throws `\InvalidArgumentException` when the policy is built: the boot fails.
 
@@ -151,7 +151,7 @@ Read by `AppKernelFactory::buildCache()` → `Waffle\Commons\Cache\Factory\Cache
 | :--- | :--- | :--- | :--- | :--- |
 | `waffle.cache.adapter` | string | `redis` | `array` | `array` (emptied at the end of each request), `file` or `redis`. `redis` also registers the cache readiness probe. |
 | `waffle.cache.directory` | string | `var/cache/psr16` | `var/cache/psr16` | `file` adapter, under `APP_ROOT`. |
-| `waffle.cache.redis_dsn` | string | `%env(REDIS_DSN)%` | Predis default (`tcp://127.0.0.1:6379`) | `redis` adapter, through Predis. Connecting and each read give up after 1 s unless the DSN sets `?timeout=…&read_write_timeout=…` (*since `0.1.0-beta7`*, RFC-023 §3.2). |
+| `waffle.cache.redis_dsn` | string | `%env(REDIS_DSN)%` | Predis default (`tcp://127.0.0.1:6379`) | `redis` adapter, through Predis. Connecting and each read give up after 1 s unless the DSN sets `?timeout=…&read_write_timeout=…` (*since `0.1.0-beta7`*, RFC-023 §3.2). With passkeys on, their stores open this address too, under the rule of `waffle.security.rate_limit.redis_dsn`. |
 | `waffle.cache.default_ttl` | int | `3600` | none | Seconds. |
 | `waffle.cache.prefix` | string | `waffle:cache:` | none | `redis` adapter. |
 

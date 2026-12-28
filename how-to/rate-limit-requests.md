@@ -19,6 +19,9 @@ it. In production, give `REDIS_DSN` your own Redis:
 REDIS_DSN=redis://:a-password@redis.internal:6379
 ```
 
+The limiter always uses database 0, and an address that names another one (`redis://…:6379/2`) stops the boot. When
+several applications share one Redis, tell them apart by `waffle.security.rate_limit.redis_prefix`.
+
 The limiter talks to Redis through the phpredis pool of `waffle-commons/data`, so the image needs the
 `redis` extension (the skeleton's `docker/Dockerfile` installs it, and its `composer.json` requires
 `ext-redis`).
