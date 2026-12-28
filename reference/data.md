@@ -481,10 +481,16 @@ final readonly class RedisCircuitStateStorage implements CircuitStateStorageInte
 ```
 
 A circuit is a hash under `prefix . circuit` (`waffle:circuit:https://api.example.com:443`): `state`,
-`opened_at`, `trials` and `trial_at` (half-open admissions), and the failure window (`window_start`,
-`calls`, `failures`). It expires once nothing can depend on it any more. A half-open trial that records no
+`opened_at`, `trials` and `trial_at` (half-open admissions), the failure window (`window_start`,
+`calls`, `failures`) and the run of failures since the last success (`streak`, `streak_start`). It expires once
+nothing can depend on it any more. A half-open trial that records no
 outcome within a cool-down gives its slot back, so a worker that died mid-call never holds the circuit
 half-open.
+
+A closed circuit opens on the failure rate of its window, as the policy says, and (*since `0.1.0-beta8`*) on a run of
+failures: ten in a row within the window's length, or the policy's `minimumCalls` when it is higher. The rate counts
+the healthy calls of before an outage; the run does not. [How to size the
+values](../how-to/make-outbound-calls-resilient.md#4-size-the-values-for-an-outage).
 
 ## Readiness probe — `Waffle\Commons\Data\Health\ConnectionPoolHealthCheck`
 

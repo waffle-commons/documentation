@@ -102,6 +102,9 @@ protect nothing.
       redis_dsn: '%env(REDIS_DSN)%'
 ```
 
+- The circuit opens on that failure rate, and, since `0.1.0-beta8`, on a run of failures: ten in a row within
+  `window_seconds`, or `minimum_calls` of them when it is higher. The rate counts the healthy calls of before an
+  outage; a run does not, so a dead upstream opens its circuit at once even under load.
 - A transport failure or a gateway status — `502`, `503` or `504`
   (`CircuitBreakerClient::FAILURE_STATUSES`) — counts as a failure; any other response, a `4xx` or a `500`
   included, counts as a success: the upstream application answered. For an upstream whose `500` does mean
@@ -133,7 +136,24 @@ protect nothing.
   `waffle_circuit_storage_errors_total` metric. Failing fast would turn a Redis outage into an outage of
   every upstream integration; the timeouts still bound each attempt.
 
-## 4. Compose them in this order
+## 4. Size the values for an outage
+
+A PHP worker serves one request at a time. While an upstream is down, every request that calls it holds its worker
+until the call fails, and your other pages, `/readyz` included, wait for the workers that are left. Five values decide
+how long that lasts:
+
+| Value | What it bounds | Keep it |
+| :--- | :--- | :--- |
+| `connect_timeout_ms` | how long a machine that is gone holds a worker | about four round trips: 250 ms on one network, 1 s across the internet |
+| `total_timeout_ms` | how long an upstream that accepts the connection and says nothing holds one | the longest answer worth waiting for |
+| `budget_ms` | whether a call that used up its total timeout is sent again | at most `total_timeout_ms`, unless a second wait is worth a worker |
+| `minimum_calls` | the failures a circuit needs before it can open | at most the number of PHP workers of all instances: a silent upstream gives one failure per waiting worker |
+| `window_seconds` | how long those failures count | at least `total_timeout_ms`: a silent upstream gives none before that |
+
+The template apps keep the contract's defaults, which suit an upstream anywhere: 1 s, 10 s, 15 s, 10 calls and 60 s. An
+application whose upstream sits on the same network lowers the first and the third.
+
+## 5. Compose them in this order
 
 ```php
 // RetryingClient(CircuitBreakerClient(client)): every attempt asks the breaker first,
@@ -155,7 +175,7 @@ it puts in the container: `ConcurrentClientInterface` (the fan-out demo) and `Cl
 client is `AuthenticatedSettlingClient` — the outbound credentials stay **under** the retries, so the
 signed assertion is applied again on every attempt.
 
-## 5. Keep concurrent batches concurrent
+## 6. Keep concurrent batches concurrent
 
 `ConcurrentClientInterface::sendRequests()` throws the first failure and drops the other outcomes, which a
 breaker and a retry policy both need. The decorators therefore settle a batch through
@@ -165,7 +185,7 @@ keeps its own attempts and budget. A decorator that does not implement `Settling
 them is sent one request at a time, which is why the skeleton's credentials decorator is the *settling*
 one.
 
-## 6. Watch the circuits
+## 7. Watch the circuits
 
 - **Events:** each transition dispatches `Waffle\Commons\Contracts\CircuitBreaker\Event\CircuitStateChanged`
   (`$circuit`, `$from`, `$to`) through PSR-14 — a listener in any component can react without importing
@@ -178,6 +198,11 @@ one.
 Under fault injection on the workspace stack (beta7, 2026-10-21), stopping the upstream opened its circuit
 on the first failing request; while open, requests failed in 11–23 ms without a call; after the cool-down
 a trial with the upstream still down re-opened it, and with the upstream back the trial closed it.
+
+Under load (beta8, 2026-12-28, on a laptop: two production replicas with eight workers in all, 150 requests per second,
+one in ten calling the upstream), an upstream whose machine stopped answering for 40 seconds failed only the requests
+that needed it. The slowest of the other pages took 0.13 s. Before a run of failures counted, the same outage left every
+page unanswered for 32 seconds.
 
 ## Related
 

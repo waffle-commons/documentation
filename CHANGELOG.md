@@ -71,6 +71,9 @@ Released in lockstep with the Waffle Commons umbrella tag.
     `how-to/secure-a-controller.md` and `reference/pipeline.md` give the template apps' middleware order as it is.
   - `reference/event-dispatcher.md`: a listener's priority orders the listeners of one event type, and one registered
     on an interface never runs before one registered on the event's class.
+  - `how-to/make-outbound-calls-resilient.md` (new step 4: the five values that decide what an upstream's outage costs
+    your own pages), `reference/data.md`, `reference/contracts.md`, `reference/http-client.md`,
+    `reference/configuration-keys.md` and the upgrade guide: a circuit also opens on a run of failures.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

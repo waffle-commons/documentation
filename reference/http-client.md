@@ -269,6 +269,8 @@ final readonly class CircuitBreakerClient implements ClientInterface, SettlingCl
   `FAILURE_STATUSES` (`502`, `503`, `504`). Any other response is a success, a `500` included: it is the
   upstream application answering, not the upstream being down. `withFailureStatuses(500, 502, 503, 504)`
   widens the set (the list given replaces the default) for an upstream whose `500` does mean "down".
+- **What opens a circuit:** the policy's failure rate over its window, or a run of failures; the shared storage
+  decides ([data.md](data.md#shared-state-for-limiters-and-breakers-net-0103)).
 - **Circuit groups** (*since `0.1.0-beta8`*): `withCircuitGroup(static fn(RequestInterface $r): string => …)`
   keys each circuit by origin plus the group the closure names (`origin group`), so the failures of one route
   group (say, `/reports/`) do not open the circuit of the others on the same host. An empty group keeps the

@@ -177,7 +177,8 @@ These run without an error but behave differently. §8.3 of `BC-POLICY.md` has t
 - **Outbound calls are guarded.** The http-client's SSRF guard is on by default: pass `ssrfGuard: null` to turn it
   off, or an `SsrfGuard` with an allow-list for private upstreams. Proxy settings from the environment are ignored:
   use `Client::withProxy()`. The circuit breaker counts a transport failure or a 502, 503 or 504; a 500 is the
-  upstream answering, so it counts as a success.
+  upstream answering, so it counts as a success. A circuit also opens on ten failures in a row, or `minimum_calls` when
+  it is higher, whatever the healthy calls before.
 - **A numeric host is an IPv4 address only as a dotted quad.** `Uri` refuses a shorthand such as `127.1` or
   `2130706433` with an `\InvalidArgumentException`, and so does an outbound call. A `Host` header that holds one
   leaves the request without a host, which `TrustedHostMiddleware` answers with a 400.

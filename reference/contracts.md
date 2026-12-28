@@ -552,7 +552,8 @@ final class CircuitBreakerPolicy
 Closed → open when, within `$windowSeconds`, at least `$minimumCalls` calls were recorded and
 `$failureRatePercent` % or more failed. Open → half-open after `$coolDownSeconds`. Half-open admits
 `$halfOpenTrials` trial calls: a success closes the circuit, a failure opens it again. Each hook throws an
-`InvalidArgumentException` outside its bounds.
+`InvalidArgumentException` outside its bounds. `data`'s Redis storage also opens a circuit on a run of failures
+([data.md](data.md#shared-state-for-limiters-and-breakers-net-0103)).
 
 Since `0.1.0-beta8` the ceilings are public constants: `MAX_WINDOW_SECONDS` and `MAX_COOL_DOWN_SECONDS` (3600, the hooks' former literals) and `MAX_HALF_OPEN_TRIALS` (10), so a breaker configured with more than 10 half-open trials fails at boot. `$minimumCalls` keeps a floor of 1 and no ceiling.
 
