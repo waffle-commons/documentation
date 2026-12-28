@@ -116,8 +116,8 @@ app-provided:
 public function take(string $ceremonyId): ?RegistrationOptionsInterface;
 ```
 
-An implementation returns the options at most once and expires them no later than the options' own `timeout` (five
-minutes is a sensible ceiling).
+An implementation returns the options at most once, the read and the removal being one atomic step, and expires them
+no later than the options' own `timeout` (five minutes is a sensible ceiling).
 
 ## Inbound authenticator — `Waffle\Commons\Auth\WebAuthn\WebAuthnAuthenticator`
 
@@ -138,8 +138,10 @@ public function authenticate(ServerRequestInterface $request): UserIdentityInter
 ```
 
 **Unknown credentials** (*since `0.1.0-beta8`*). An assertion whose credential id is not registered goes through the
-same checks as an enrolled one, against a key nobody uses, and is then refused (401) whatever they answer: neither
-the time nor the step of the refusal says that the id is unknown.
+same checks as an enrolled ES256 passkey, against a key nobody uses, and is then refused (401) whatever they answer:
+neither the time nor the step of the refusal says that the id is unknown. The user handle the client asserts is compared
+last, once the signature holds, so asserting another one says nothing either. An RS256 passkey is verified by another
+algorithm, whose time can differ.
 
 **Atomic counter** (*since `0.1.0-beta8`*). A credential repository that also implements
 `Waffle\Commons\Contracts\Auth\WebAuthn\SignCountCompareAndSetInterface` (since `0.1.0-beta8`) has its counter advanced atomically:
@@ -173,7 +175,7 @@ The stateful, **app-provided** half of the login surface — single-use, never i
 public function take(string $ceremonyId): ?AssertionOptionsInterface; // single-use; null when unknown/consumed/expired
 ```
 
-The challenge a login mints is persisted here against an opaque ceremony id (a cache, session, database, …) and replayed when the browser returns its assertion. `take()` consumes it — a second call for the same id MUST return `null`.
+The challenge a login mints is persisted here against an opaque ceremony id (a cache, session, database, …) and replayed when the browser returns its assertion. `take()` consumes it in one atomic step — a second call for the same id MUST return `null`.
 
 ## Option DTOs
 
