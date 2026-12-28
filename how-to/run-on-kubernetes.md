@@ -66,12 +66,20 @@ never see them.
             failureThreshold: 1
 ```
 
-`timeoutSeconds: 3` leaves room for each check's own timeout, as RFC-023 §3.2 asks, so a dependency that hangs
-yields a 503 instead of a probe that times out. Opening a database connection gives up after
+`timeoutSeconds: 3` leaves room for each check's own timeout, as RFC-023 §3.2 asks, so a dependency that is down or
+unreachable yields a 503 instead of a probe that times out. Opening a database connection gives up after
 `waffle.database.connect_timeout` (`DB_CONNECT_TIMEOUT`, 2 s by default). Redis gives up after 1 s, to connect and
 to read, on the skeleton's phpredis pools (rate limiter, circuit breaker) and on the cache's Predis client unless
 its DSN sets its own timeouts. Kubernetes' default of 1 s would cut a `/readyz` that is still waiting for the
 database.
+
+**A frozen database is not bounded.** These timeouts cover a server that is down, slow or unreachable. A PostgreSQL
+server that is frozen while its machine still acknowledges packets (stuck storage, a suspended process) triggers none
+of them: PHP's driver has no read timeout, so any query on a connection that is already open, the `db.pool` check
+included, holds its worker until the server answers. `max_execution_time` takes effect only then, and restarts the
+worker. Kubernetes cuts the probe after `timeoutSeconds` and takes the pod out of the Service; once every worker is
+held, `/healthz` fails too and the liveness probe restarts the pod, whose new connections give up after
+`connect_timeout`. PgBouncer in front of the database, with its `query_timeout`, bounds this case.
 
 Each `/readyz` call times every probe and exports `waffle_health_check_duration_seconds{check}` and
 `waffle_health_check_up{check}` on `/waffle-metrics`.

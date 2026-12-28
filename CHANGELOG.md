@@ -64,6 +64,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
     register a passkey in the skeleton (`waffle.auth.webauthn.registration`), and what its two Compose files publish.
   - `reference/runtime.md`, `reference/wfl.md` and `how-to/upgrade-to-1.0.md`: `composer igor` and `wfl igor` run the
     pinned igor-php release through `scripts/igor-pinned.sh`.
+  - `how-to/run-on-kubernetes.md` and the upgrade guide: the database timeouts cover a server that is down, slow or
+    unreachable, not one that is frozen while its machine still acknowledges packets; the page gives the effect,
+    measured on a production image, and the remedy.
+  - `reference/event-dispatcher.md`: a listener's priority orders the listeners of one event type, and one registered
+    on an interface never runs before one registered on the event's class.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the
     client span records of its target), `reference/utils.md` and `reference/webauthn.md` (one base64url spelling).
 - `reference/configuration-keys.md`: `waffle.paths.root` is the preferred way to name the application root, and

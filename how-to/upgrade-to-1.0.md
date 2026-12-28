@@ -234,7 +234,8 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
   and security middlewares, the probes and `/waffle-metrics`: behind the `trusted_proxies`, `ip` is the client and
   `peer` the proxy.
 - **Database statements are bounded** by `waffle.database.statement_timeout_ms` (`DB_STATEMENT_TIMEOUT_MS`), 5 000 ms
-  by default; `0` turns the bound off.
+  by default; `0` turns the bound off. The server applies it, so a frozen one does not
+  ([Kubernetes how-to](run-on-kubernetes.md#1-point-the-probes-at-healthz-and-readyz)).
 - **Passkeys need a shared atomic store.** Outside `dev` and `test`, the skeleton refuses to boot with passkeys on a
   cache that is not Redis. Set `waffle.auth.webauthn.enabled: false` for an application without passkeys.
 - **Passkey registration is closed outside `dev` and `test`** until `waffle.auth.webauthn.registration` says who may
