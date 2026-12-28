@@ -95,6 +95,10 @@ Under that saturation, on 2 CPUs, php-fpm served 118.5 req/s with a 275 ms media
 engines served A 1 676, D 1 825 and C 2 029 req/s with a median near 17 ms. Waffle's throughput is 8 % below
 Symfony doing the same work, consistent with its slower database path.
 
+php-fpm's 118.5 req/s holds for a PostgreSQL connection opened by every request, its default; the worker engines keep
+theirs from one request to the next. With a persistent connection (Doctrine's `persistent: true`) php-fpm would serve
+more, and this series did not measure it.
+
 A blanket "5–10× less RAM" is therefore not something this project publishes: it is false at low concurrency and
 only reached far beyond the measured range.
 
