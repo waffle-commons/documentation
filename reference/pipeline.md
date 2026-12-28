@@ -201,9 +201,10 @@ final readonly class ProbeMiddleware implements MiddlewareInterface
   (`waffle.security.rate_limit.probes.*`): each readiness call queries the database, and RFC-023 forbids caching the
   answer. That bucket always fails open, so a Redis outage
   never makes the pod unready, and `/healthz` never counts against it. Their full order is
-  `SecureHeaders → ErrorHandler → Metrics → RateLimit (probe) → Probe → Tracing → TrustedHost → Cors →
+  `SecureHeaders → ErrorHandler → Metrics → RateLimit (probe) → Probe → Tracing → ErrorHandler → TrustedHost → Cors →
   AnonymousSession → RefusedCredentials (pre-auth) → Authentication → RateLimit → Routing → Csrf → Security →
-  Transaction → Dispatcher`.
+  Transaction → Dispatcher`: the same error handler twice, so that the tracing middleware counts the status the
+  client receives.
 
 ### `Waffle\Commons\Pipeline\Health\ReadinessProbe`
 

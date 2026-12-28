@@ -67,6 +67,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `how-to/run-on-kubernetes.md` and the upgrade guide: the database timeouts cover a server that is down, slow or
     unreachable, not one that is frozen while its machine still acknowledges packets; the page gives the effect,
     measured on a production image, and the remedy.
+  - `how-to/upgrade-to-1.0.md` (section 6): the skeleton's request counter shows the status the client received.
+    `how-to/secure-a-controller.md` and `reference/pipeline.md` give the template apps' middleware order as it is.
   - `reference/event-dispatcher.md`: a listener's priority orders the listeners of one event type, and one registered
     on an interface never runs before one registered on the event's class.
   - `reference/log.md` (what a record keeps when a value cannot be encoded), `reference/http-client.md` (what the

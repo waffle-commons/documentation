@@ -149,8 +149,10 @@ See the [CSRF explanation page](../explanation/security-csrf-double-submit.md) f
 Canonical middleware order (already wired by the skeleton's `AppKernelFactory` — the security spine is unchanged since Beta-1; Beta-5 adds the telemetry and transaction slots):
 
 ```
-ErrorHandler → Metrics → Tracing → TrustedHost → Cors → AnonymousSession → Authentication → Routing → Csrf → Security → TransactionIsolation → SecureHeaders → Dispatcher
+SecureHeaders → ErrorHandler → Metrics → RateLimit (probe) → Probe → Tracing → ErrorHandler → TrustedHost → Cors → AnonymousSession → RefusedCredentials (pre-auth) → Authentication → RateLimit → Routing → Csrf → Security → Transaction → Dispatcher
 ```
+
+The same error handler sits there twice: the second one, right after `TracingMiddleware`, turns an exception into the response before the tracing middleware counts it.
 
 `SecurityMiddleware` reads `_classname` + `_method` from the request attributes (set by `CoreRoutingMiddleware`), runs the optional `SubjectResolverInterface` (SEC-05 — a resolution failure denies fail-closed), then delegates to `SecureContainer::analyze($controller, $method, $request, $resolvedSubject)`:
 

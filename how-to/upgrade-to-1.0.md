@@ -247,6 +247,10 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
 - **The runtime has a logger.** `public/index.php` passes `LoggerFactory::create(LogChannel::CORE)` as the third
   argument of `WaffleRuntime`. Without it, a failure outside the error handler (a malformed request, a listener that
   throws, a failed `terminate()`) leaves no trace.
+- **The request counter shows what clients received.** `AppKernelFactory` mounts the same error handler again right
+  after `TracingMiddleware`. In a project created earlier, a 401, 404 or 422 counts as a 500 in
+  `waffle_http_requests_total` until you add it ([metrics how-to](enable-telemetry-and-metrics.md)); an alert set on
+  that counter then goes quiet.
 - **Event listeners are reset between requests.** `EventListenerDiscovery::discover()` also takes the container and
   registers each listener there. A listener that keeps state implements `ResettableInterface`; in `dev`, one that does
   not stops the boot.
