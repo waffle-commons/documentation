@@ -147,6 +147,9 @@ $globals = new GlobalsFactory(maxJsonBytes: 5_242_880);
 $serializer = new Serializer($normalizers, new JsonCodec(maxBytes: 5_242_880));
 ```
 
+To accept less, lower both as well: the serializer hydrates a body the factory has decoded without applying its own
+limits again.
+
 **Methods** (*since `0.1.0-beta8`*). `Request` and `ServerRequest` refuse a method that is not an RFC 9110 token
 with `\InvalidArgumentException`.
 

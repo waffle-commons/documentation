@@ -165,7 +165,7 @@ its context), once per worker boot, never per request. Production repositories s
 
 - `supports()` is a pure presence check on `X-Wfl-Webauthn-Ceremony` (the header naming the pending login ceremony). This is what lets the bridge's *first-match-wins* chain route a passkey login to this scheme.
 - `authenticate()` reads the ceremony id from the header, takes the issued options from the challenge store, narrows the PSR-7 body's `id` field with `is_string()` (the untyped wire boundary), looks up the stored credential, delegates the crypto to `verifyAssertion()`, advances the stored counter (compare-and-set when offered, else `updateSignCount()`), and returns a `Waffle\Commons\Auth\Identity\UserIdentity` keyed on the credential's `userHandle()`.
-- **Fail-closed:** a missing/unknown ceremony id, a missing/unknown credential, malformed JSON, a missing credential id, or any verification failure throws `InvalidWebAuthnAssertionException` (HTTP 401) — which is an `AuthenticationExceptionInterface`, so the bridge renders it as a fail-closed 401 with no scheme fallback.
+- **Fail-closed:** a missing/unknown ceremony id, a missing/unknown credential, malformed JSON, a body longer than 64 KiB or nested past sixteen levels (*since `0.1.0-beta8`*), a missing credential id, or any verification failure throws `InvalidWebAuthnAssertionException` (HTTP 401) — which is an `AuthenticationExceptionInterface`, so the bridge renders it as a fail-closed 401 with no scheme fallback.
 
 ## Challenge store — `Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface`
 

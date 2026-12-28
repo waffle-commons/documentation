@@ -25,6 +25,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `reference/cache.md`, `reference/pipeline.md` and `reference/core.md`: the framework's own exceptions for a cache or
     a readiness probe that cannot be built, and for a controller that cannot run.
   - `explanation/performance.md`: php-fpm's throughput holds for a database connection opened by every request.
+  - `reference/webauthn.md` (the longest assertion body read) and `reference/http.md` (lowering the JSON limits).
   - `how-to/events.md` and `reference/event-dispatcher.md`: a listener implements `EventListenerInterface` (the
     examples did not, so discovery would have ignored them), lives as long as its worker, and is reset by the container.
   - `how-to/register-and-verify-passkeys.md` and `reference/configuration-keys.md`: the `array` cache lasts one
