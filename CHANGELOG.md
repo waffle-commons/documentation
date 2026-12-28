@@ -22,6 +22,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ### Changed
 - The changes of late December, each page checked against the source:
+  - `reference/cache.md`, `reference/pipeline.md` and `reference/core.md`: the framework's own exceptions for a cache or
+    a readiness probe that cannot be built, and for a controller that cannot run.
   - `how-to/events.md` and `reference/event-dispatcher.md`: a listener implements `EventListenerInterface` (the
     examples did not, so discovery would have ignored them), lives as long as its worker, and is reset by the container.
   - `how-to/register-and-verify-passkeys.md` and `reference/configuration-keys.md`: the `array` cache lasts one

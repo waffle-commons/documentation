@@ -47,10 +47,11 @@ Backend identifiers — exact constants from `Waffle\Commons\Contracts\Cache\Con
 | `Constant::BACKEND_FILE` | `FileCache` | `directory: string` | `default_ttl: int` |
 | `Constant::BACKEND_REDIS` | `RedisCache` | — | `dsn: string` (default `redis://localhost:6379`), `prefix: string`, `default_ttl: int` |
 
-Unknown identifier → `\InvalidArgumentException`. Backend construction failure (a missing `directory` option, for
-example) → `Waffle\Commons\Cache\Exception\CacheBackendUnavailableException`. A Redis DSN that Predis cannot parse →
-`\InvalidArgumentException` whose message names no part of the DSN; Predis's own exception is not chained. The DSN's
-nested options (TLS: `ssl[cafile]`, `ssl[verify_peer]`) still reach the client.
+Unknown identifier → `Waffle\Commons\Cache\Exception\InvalidCacheConfigurationException`, an
+`\InvalidArgumentException`. Backend construction failure (a missing `directory` option, for example) →
+`Waffle\Commons\Cache\Exception\CacheBackendUnavailableException`. A Redis DSN that Predis cannot parse →
+`InvalidCacheConfigurationException` too, whose message names no part of the DSN; Predis's own exception is not
+chained. The DSN's nested options (TLS: `ssl[cafile]`, `ssl[verify_peer]`) still reach the client.
 
 On its own, Predis waits 5 s to connect and PHP's `default_socket_timeout` (60 s) to read, so the cache's `/readyz` check could outlast the readiness probe. `CacheFactory` sets both to `REDIS_TIMEOUT` seconds; a DSN that sets its own (`?timeout=…&read_write_timeout=…`) keeps them (*since `0.1.0-beta7`*, RFC-023 §3.2).
 
@@ -129,10 +130,11 @@ public function compute(
 
 ## Exceptions
 
-All inherit from `Waffle\Commons\Cache\Exception\CacheException` and implement `Waffle\Commons\Contracts\Cache\Exception\CacheExceptionInterface`:
+All implement `Waffle\Commons\Contracts\Cache\Exception\CacheExceptionInterface`. The first two inherit from `Waffle\Commons\Cache\Exception\CacheException`:
 
 - `CacheBackendUnavailableException` — implements `CacheBackendUnavailableExceptionInterface`. Raised when an adapter's backing store cannot be reached.
 - `InvalidCacheKeyException` — implements `InvalidCacheKeyExceptionInterface` + PSR-16's `Psr\SimpleCache\InvalidArgumentException`. Raised by `KeyValidator`.
+- `InvalidCacheConfigurationException` (*since `0.1.0-beta8`*) — extends PHP's `\InvalidArgumentException`, which `CacheFactory` threw before. Raised for an unknown adapter and for a Redis DSN that cannot be parsed.
 
 ## Readiness probe — `Waffle\Commons\Cache\Health\CacheHealthCheck`
 

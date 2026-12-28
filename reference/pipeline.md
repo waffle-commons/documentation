@@ -223,8 +223,8 @@ final readonly class ReadinessProbe
      * @param float|null                 $deadlineSeconds The time budget of one evaluation, below the
      *                                                    orchestrator's probe `timeoutSeconds`; null: unbounded.
      *
-     * @throws InvalidArgumentException When two probes share a name, or the deadline is not a positive,
-     *                                  finite number of seconds.
+     * @throws InvalidReadinessProbeException When two probes share a name, or the deadline is not a positive,
+     *                                        finite number of seconds.
      */
     public function __construct(
         private array $checks = [],
@@ -238,6 +238,8 @@ final readonly class ReadinessProbe
 }
 ```
 
+- `Waffle\Commons\Pipeline\Exception\InvalidReadinessProbeException` is an `\InvalidArgumentException`
+  implementing `WaffleExceptionInterface` (*since `0.1.0-beta8`*).
 - While the drain marker exists, `run()` reports not ready (`draining: true`) without running any probe
   (OPS-02): the pod's `preStop` hook creates the file before SIGTERM.
 - Otherwise every probe runs, timed here: `waffle_health_check_duration_seconds{check}` and
