@@ -30,9 +30,9 @@ final class BlogController extends BaseController
 }
 ```
 
-**The class carries `#[Route]` too.** Discovery skips a class without it, whatever its methods declare: no error, and
-no route. With `path: '/'` it adds nothing to the paths of its methods; its `name` is the first part of each route's
-name (here `app_blog_list`).
+**The class carries `#[Route]` too.** Without it, the application refuses to start, and a `MissingClassRouteException`
+names the method whose route would be lost. With `path: '/'` it adds nothing to the paths of its methods; its `name` is
+the first part of each route's name (here `app_blog_list`).
 
 ## Route Parameters
 

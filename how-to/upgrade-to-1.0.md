@@ -144,6 +144,9 @@ key material once hex or base64 is decoded, at least 10 distinct bytes, no repea
 
 - two routes with the same path and an overlapping HTTP method stop the discovery (`DuplicateRouteException`, naming
   both handlers), where beta7 dropped the second one silently;
+- a method that carries `#[Route]` in a class that does not stops it too (`MissingClassRouteException`, naming the
+  method), where beta7 ignored the route. Add `#[Route('/')]` to the class to serve the route at the path it declares.
+  Nobody has reached that route so far, so check who may call it first;
 - an `#[AsEventListener]` the provider cannot resolve throws `InvalidListenerException` instead of being skipped
   ([Use Events](events.md)).
 

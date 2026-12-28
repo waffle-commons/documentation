@@ -47,7 +47,7 @@ final readonly class Route
 | `arguments` | `?array` (`list<object>\|null`) | `null` | Deprecated since 0.1.0-beta8, removed in 1.0.0-RC1: discovery never reads it. Each argument's name and type come from the method signature. |
 | `priority` | `int` | `0` | Match order. Routes are sorted by **descending** priority at boot; higher matches first, negative values (e.g. `-1000`) run last as catch-all fallbacks. |
 
-Targets both `TARGET_CLASS` and `TARGET_METHOD`. Discovery reads only a class that carries `#[Route]`, and makes one route of each of its methods that carries one:
+Targets both `TARGET_CLASS` and `TARGET_METHOD`. Discovery makes one route of each method that carries `#[Route]`, and its class must carry one too ([below](#a-routed-method-needs-a-routed-class)):
 
 - The class-level `#[Route]` gives the path prefix, the name prefix and the default priority for every method-level route of that class. Its `methods` are ignored.
 - The method-level `#[Route]` gives the rest of the path (joined to the prefix with a single `/`), the HTTP methods, the name suffix, and a priority that replaces the class default unless it is `0`.
@@ -184,6 +184,16 @@ Route conflict: App\Controller\B::list() declares GET /users, already declared b
 
 The second route could never be reached, so the kernel refuses to boot rather than drop it. A route with an empty `methods` list (any method) overlaps every other route on its path. Routes on the same path with disjoint methods (`GET /users` and `POST /users`) are the route overloading below, and are accepted.
 
+### A routed method needs a routed class
+
+A method that carries `#[Route]` in a class that does not makes discovery throw `Waffle\Commons\Routing\Exception\MissingClassRouteException` (a `\LogicException`), naming the method (*since `0.1.0-beta8`*):
+
+```text
+App\Controller\Health::check() declares #[Route], but App\Controller\Health does not, so the route would never be served. Add #[Route('/')] to the class, or a path prefix of your choice.
+```
+
+The route used to be ignored without a word, and its path answered `404`. `#[Route('/')]` on the class adds nothing to the paths of its methods. Discovery leaves two cases alone: an abstract class, whose concrete children each declare their own prefix, and a class that extends a controller which already serves these routes.
+
 ## HTTP Method Filtering & Route Overloading
 
 Waffle supports strict, RFC 7231-aware HTTP method filtering and route overloading: several controller methods may share the exact same URL path as long as they declare different HTTP methods (e.g. `GET /users` and `POST /users`).
@@ -208,7 +218,7 @@ A genuine `405` (a non-OPTIONS method mismatch) bubbles to the global `ErrorHand
 | `Waffle\Commons\Routing\Router` | The router entry point. Boots from the container, compiles the route table. `__construct(private(set) string\|false $directory, ?CacheInterface $cache = null, private readonly TracerInterface $tracer = new NullTracer())`. The `$cache` argument is not used any more, and the `$directory` and `$files` properties are read by nothing: all three are **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`), so name the tracer: `new Router($directory, tracer: $tracer)`. |
 | `Waffle\Commons\Routing\RouteDiscoverer` | Orchestrates discovery over the controller directory (`waffle.paths.controllers` in `app.yaml`): feeds each FQCN found by `ControllerFinder` through `RouteParser` and aggregates the resulting `MatchedRoute` list. |
 | `Waffle\Commons\Routing\ControllerFinder` | Filesystem traversal of files ending in `.php` (a `.php.bak` is skipped); resolves each file's FQCN via `Waffle\Commons\Utils\Service\ClassParser`. The directory is scanned when `RouteDiscoverer::discover()` runs. `discover()`'s container parameter is unused and **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`). |
-| `Waffle\Commons\Routing\RouteParser` | Reads `#[Route]` attributes via native `ReflectionClass`/`ReflectionMethod` and converts them into `MatchedRoute` DTOs (method-level `priority` overrides the class-level default). |
+| `Waffle\Commons\Routing\RouteParser` | Reads `#[Route]` attributes via native `ReflectionClass`/`ReflectionMethod` and converts them into `MatchedRoute` DTOs (method-level `priority` overrides the class-level default). Refuses a duplicate route, and a routed method whose class carries no `#[Route]`. |
 | `Waffle\Commons\Routing\Trie\RouteTrie` | The router's in-memory index (AOT-02, RFC-019), built at boot: `build(array $routes): self` and `match(string $method, string $path): ?MatchedRoute`; see [aot.md](aot.md#route-trie--wafflecommonsroutingtrieroutetrie). `FORMAT`, `toArray()`, `fromArray()` and `isCompatible()`, which exported it to a file, are **deprecated since `0.1.0-beta8`** (removed in `1.0.0-RC1`), with `Trie\TrieArtifact` and `Exception\IncompatibleRouteTrieException`. |
 | `Waffle\Commons\Routing\Trait\RequestTrait` | **Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`:** used by nothing. PHP reports it when a class that uses it loads. Its only method, `getPathUri(string $path): array` (`list<string>`), splits a path into segments on `/`. |
 
