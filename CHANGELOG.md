@@ -14,7 +14,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ### Added
 - `how-to/upgrade-to-1.0.md`, "How to Upgrade from the Beta Series to 1.0" (DOC-01). It covers the requirements that
-  move (PHP `^8.5.13`, Predis 3, the auth and OTel library floors), the two compiled artefacts to
+  move (PHP `^8.5.14`, Predis 3, the auth and OTel library floors), the two compiled artefacts to
   rebuild, the contract signatures an implementer or a caller follows, and what the boot now checks: the key-material
   rule, the bounded settings, the container lock and the DIAG-02 compliance scan. Then come the behaviour that
   changed, what the beta8 skeleton adds to an application's own code, the deprecations to replace, and the move to
@@ -63,7 +63,9 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `how-to/register-and-verify-passkeys.md`, `reference/configuration-keys.md` and the upgrade guide: who may
     register a passkey in the skeleton (`waffle.auth.webauthn.registration`), and what its two Compose files publish.
   - `reference/runtime.md`, `reference/wfl.md` and `how-to/upgrade-to-1.0.md`: `composer igor` and `wfl igor` run the
-    pinned igor-php release through `scripts/igor-pinned.sh`.
+    pinned igor-php release through `scripts/igor-pinned.sh`, and `composer mago` the pinned Mago release through
+    `scripts/mago-pinned.sh`.
+  - The pages that say what they require name PHP 8.5.14, the oldest release beta8 installs on.
   - `how-to/run-on-kubernetes.md` and the upgrade guide: the database timeouts cover a server that is down, slow or
     unreachable, not one that is frozen while its machine still acknowledges packets; the page gives the effect,
     measured on a production image, and the remedy.

@@ -1,7 +1,7 @@
 # Async Reference (`waffle-commons/async`)
 
 > **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Fiber-based finish-request deferral (ASYNC-01, RFC-015); bounded drain rounds*
-> **Requires:** PHP 8.5+, `psr/log`. Depends only on `waffle-commons/contracts`.
+> **Requires:** PHP 8.5.14+, `psr/log`. Depends only on `waffle-commons/contracts`.
 > **Companion:** the concurrent HTTP fan-out (ASYNC-02) ships in `waffle-commons/http-client` — see the [HTTP Client reference](http-client.md); both halves are summarised here because they share the RFC-015 async surface.
 
 A bounded, worker-safe runner that lifts short post-response work — mail delivery, webhook fan-out, audit writes — out of the user-perceived latency path. Tasks deferred during a request run **after the response is flushed to FrankenPHP but before the worker accepts its next request**, each inside its own native `Fiber`, under a `try`/`catch` that contains its failure. This is *finish-request deferral*, **not** background processing: the work runs on the same single worker thread, sequentially, under a hard per-request budget.
@@ -168,4 +168,4 @@ public function placeOrder(TaskRunnerInterface $runner): ResponseInterface
 
 For the integrator's recipe (wiring, the budget, when to reach for a real queue, and the fan-out variant) see [How to: Defer Post-Response Work](../how-to/defer-post-response-work.md).
 
-> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.14+.*

@@ -202,4 +202,4 @@ It only helps a scraper that reaches the worker directly. A request carrying a p
 - What the Fiber does, and why it is not a thread: [Explanation: Finish-Request Deferral](../explanation/async-finish-request-deferral.md)
 - Why the SDK never enters the core: [Explanation: Contract-First Observability](../explanation/observability-telemetry.md)
 
-> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.14+.*

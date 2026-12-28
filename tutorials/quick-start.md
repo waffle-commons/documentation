@@ -4,7 +4,7 @@ Welcome to the Waffle Framework. This guide walks you through scaffolding a new 
 
 ## Prerequisites
 
-- **PHP 8.5+** (strictly enforced — Property Hooks, Asymmetric Visibility, typed constants).
+- **PHP 8.5.14+** (strictly enforced — Property Hooks, Asymmetric Visibility, typed constants).
 - **Composer** 2.x.
 - **Docker** with Docker Compose (the skeleton ships with a FrankenPHP-based `docker-compose.yml`).
 - **`ext-yaml`** (the native PECL YAML extension — the `waffle-dev` Docker image ships with it).

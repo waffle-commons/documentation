@@ -1,7 +1,7 @@
 # Queue Reference (`waffle-commons/queue`)
 
 > **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Background jobs on Redis Streams (QUEUE-01, QUEUE-02, QUEUE-03); signed envelopes*
-> **Requires:** PHP 8.5+, `ext-redis`, Redis ≥ 6.2 — one server or a Sentinel-managed primary, not Redis Cluster.
+> **Requires:** PHP 8.5.14+, `ext-redis`, Redis ≥ 6.2 — one server or a Sentinel-managed primary, not Redis Cluster.
 > Depends only on `waffle-commons/contracts`, `waffle-commons/utils` (the key-material rule) and `psr/clock`.
 > **Companions:** the worker command `queue:work` ships in [`waffle-commons/console`](console.md); the envelope codec
 > writes messages through the [serializer](serializer.md); the test doubles are in [`waffle-commons/testing`](testing.md).

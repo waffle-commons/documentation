@@ -170,4 +170,4 @@ For a single non-blocking request, `$client->promise($request)` returns a `Promi
 
 See the [async reference](../reference/async.md) for the full API and the [explanation](../explanation/async-finish-request-deferral.md) for what the Fiber does and does not give you, and why it is not a thread pool.
 
-> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.14+.*

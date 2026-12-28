@@ -25,7 +25,7 @@ The `waffle-commons/*` packages are released together, with the umbrella tag: mo
 ```json
 {
     "require": {
-        "php": "^8.5.13",
+        "php": "^8.5.14",
         "waffle-commons/waffle": "^0.1.0-beta8"
     },
     "minimum-stability": "beta",
@@ -44,7 +44,7 @@ it:
 
 | Requirement | `0.1.0-beta7` | `0.1.0-beta8` | Why |
 |---|---|---|---|
-| PHP, in every package | `^8.5` | `^8.5.13` | A security release. The skeleton image runs 8.5.14, a later one, under FrankenPHP 1.14.3. Pin its `php8.5` tag: since FrankenPHP 1.14.0, `php8` is PHP 8.6. |
+| PHP, in every package | `^8.5` | `^8.5.14` | The security release of December 2026. The skeleton image runs it, under FrankenPHP 1.14.3. Pin its `php8.5` tag: since FrankenPHP 1.14.0, `php8` is PHP 8.6. |
 | `predis/predis`, required by `waffle-commons/cache` | `^2.4` | `^3.8.2` | The first release without the published advisories. An application that pins `^2` moves to `^3.8.2` in the same update. |
 | `web-auth/webauthn-lib`, required by `waffle-commons/auth` | `^5.3` | `^5.3.18` | The first release without the published advisories. |
 | `symfony/serializer`, required by `waffle-commons/auth` | `^8.1` | `~8.1.15 \|\| ^8.2.2` | The same. 8.2.0 and 8.2.1 are affected too. |
@@ -263,9 +263,10 @@ with the beta8 skeleton and port what you need. The skeleton's beta8 changes:
 - **Event listeners are reset between requests.** `EventListenerDiscovery::discover()` also takes the container and
   registers each listener there. A listener that keeps state implements `ResettableInterface`; in `dev`, one that does
   not stops the boot.
-- **`composer igor` runs `scripts/igor-pinned.sh`**, which checks the auditor's release before it runs it. Copy the
-  script and the `igor` entry of `composer.json` into a project created earlier; the script pins igor-php 0.11, the
-  release beta8 requires.
+- **`composer mago` and `composer igor` check their tool before they run it**, through `scripts/mago-pinned.sh` and
+  `scripts/igor-pinned.sh`: the program is the one of a release whose SHA-256 the script holds. Copy the two scripts
+  and the entries of `composer.json` that call them (`formatter`, `linter`, `analyzer`, `guard`, `igor`) into a
+  project created earlier. They pin Mago 1.61 and igor-php 0.11, the releases beta8 requires.
 - **The reactive demo is gone**, with the broadcast it demonstrated (section 7).
 
 ## 7. Replace the deprecated symbols
@@ -320,4 +321,4 @@ release, keeps working until the end of the major version, and is removed only i
 4. With `WAFFLE_AOT=1`, the log holds no `falling back to the interpreted serializer` warning.
 5. If your project has the igor-php audit, `composer igor` reports 0 KO.
 
-> *Checked against the `0.1.0-beta8` source of each component, on PHP 8.5.13.*
+> *Checked against the `0.1.0-beta8` source of each component, on PHP 8.5.14.*

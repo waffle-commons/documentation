@@ -211,4 +211,4 @@ store or authenticator is wired, and production boots on any cache adapter. See
 - [How to Authenticate Requests with the Universal Authentication Bridge](authentication.md) — the inbound bridge WebAuthn plugs into
 - [How to Secure a Controller](secure-a-controller.md) — authorization (ABAC voters) after authentication
 
-> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.14+.*

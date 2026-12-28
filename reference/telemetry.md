@@ -1,7 +1,7 @@
 # Telemetry Reference (`waffle-commons/telemetry`)
 
 > **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *SDK-free Prometheus metrics + tracing wiring (OBS-02, RFC-005, AXE5); the key-material rule on the scrape token*
-> **Requires:** PHP 8.5+. Depends only on `waffle-commons/contracts`.
+> **Requires:** PHP 8.5.14+. Depends only on `waffle-commons/contracts`.
 > **Suggests:** `ext-apcu` (with `apc.enable_cli` under the worker SAPI) for cumulative counters; without it the wiring falls back to the contract `NullMetricsRegistry`.
 
 The SDK-free half of Waffle's observability stack: a Prometheus metrics implementation written from scratch (no OpenTelemetry, no third-party metrics library), the fail-closed `/waffle-metrics` scrape endpoint, the per-request tracing/metrics middleware, and the cache/repository instrumentation decorators. Distributed tracing is bound separately by the [`waffle-commons/telemetry-otel`](telemetry-otel.md) bridge; the tracing contracts and their no-op defaults live in [contracts](contracts.md).
@@ -325,4 +325,4 @@ A tiny static type-coercion helper for the inherently-`mixed` returns of APCu an
 
 Every class in the component is `final readonly` with no accumulating field, except `Profiler\QueryCountingTracer`, whose per-request query count is cleared by `reset()` (it implements `ResettableInterface` directly); the only cumulative state — the metric counters — lives in APCu, outside the worker heap. The component passes the `igor-php` worker-mode audit with zero findings.
 
-> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.14+.*

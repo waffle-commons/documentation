@@ -1,7 +1,7 @@
 # Serializer Reference (`waffle-commons/serializer`)
 
 > **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Compiled DTO serialization and JSON content negotiation (API-02, RFC-016)*
-> **Requires:** PHP 8.5+, `psr/http-server-middleware`, `psr/log`. Depends only on `waffle-commons/contracts`,
+> **Requires:** PHP 8.5.14+, `psr/http-server-middleware`, `psr/log`. Depends only on `waffle-commons/contracts`,
 > `waffle-commons/utils` (the DTO-shape reader it shares with the [OpenAPI generator](openapi.md)) and the PSR interfaces.
 > Task guide: [How to Serialize DTOs](../how-to/serialize-dtos.md).
 

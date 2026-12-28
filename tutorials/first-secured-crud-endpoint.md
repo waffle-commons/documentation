@@ -4,7 +4,7 @@ In this lesson you will build, from an empty directory, a `POST /notes` endpoint
 
 By the end you will have *seen* — not just read — Waffle's three security reflexes: **fail-closed authorization**, **cryptographically bound CSRF**, and **transactional writes on a pinned pooled connection**.
 
-**You will need:** PHP 8.5+, Composer 2.x, Docker with Docker Compose, and (optionally) `jq` for the shell snippets. Expect 45–60 minutes.
+**You will need:** PHP 8.5.14+, Composer 2.x, Docker with Docker Compose, and (optionally) `jq` for the shell snippets. Expect 45–60 minutes.
 
 ## 1. Create the project
 

@@ -1,7 +1,7 @@
 # Data Reference (`waffle-commons/data`)
 
 > **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Adds the optional dev-only connection-tracer hook (DIAG-03)*
-> **Requires:** PHP 8.5+, `ext-pdo`, `psr/http-client`, `psr/http-factory`, `psr/http-message`. Depends only on `waffle-commons/contracts`.
+> **Requires:** PHP 8.5.14+, `ext-pdo`, `psr/http-client`, `psr/http-factory`, `psr/http-message`. Depends only on `waffle-commons/contracts`.
 > **Suggests:** `ext-redis` (live key-value driver), `ext-mongodb` (live document driver).
 
 The Universal Data & Persistence Layer, designed for FrankenPHP resident-worker mode. There is **no ORM, no identity map, no change tracking**: a row becomes an immutable value object and nothing more. The component splits cleanly into a warm connection pool, a backend-agnostic query AST (the SQR), one parameterized compiler per backend family, a property-hook hydrator, a typed stateless repository layer, live network drivers, and a stateless migration runner.

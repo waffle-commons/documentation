@@ -70,4 +70,4 @@ The whole telemetry surface passes the `igor-php` worker-mode audit with zero fi
 
 The inherently-`mixed` returns of `apcu_fetch()` and `json_decode()` are narrowed in place, with an `is_*()` check on the value or on its array slot, rather than cast — keeping the analyzer clean without a single suppression, per the zero-baseline mandate. The former `Support\Coerce` helper, whose methods took `mixed`, is deprecated since `0.1.0-beta8` and removed in `1.0.0-RC1`.
 
-> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.13+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.14+.*

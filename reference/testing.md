@@ -1,7 +1,7 @@
 # Testing Reference (`waffle-commons/testing`)
 
 > **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Kernel testing bridge and test doubles (TEST-01)*
-> **Requires:** PHP 8.5+, PHPUnit ^12.5. A development package: `composer require --dev waffle-commons/testing`.
+> **Requires:** PHP 8.5.14+, PHPUnit ^12.5. A development package: `composer require --dev waffle-commons/testing`.
 > Depends only on `waffle-commons/contracts` and the PSR interfaces; PHPUnit is permitted in
 > `Waffle\Commons\Testing\PHPUnit` only.
 > Task guide: [How to Test Through the Kernel](../how-to/test-through-the-kernel.md).
