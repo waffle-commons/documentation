@@ -22,7 +22,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `reference/index.md` is now the map of the documentation: one row per component, with its tutorials, how-to guides,
   reference pages and explanations. The umbrella's `wfl docs:coverage` checks that map, and that every public type is
   named in a reference page, that every name, constructor argument and signature on a page exists in the code with the
-  same types and defaults, and that every link leads somewhere.
+  same types and defaults, that the `wfl` and `bin/waffle` commands match, and that every link leads somewhere.
+- `reference/wfl.md` lists every command of the CLI; it left out most of them.
 
 ### Changed
 - What `wfl docs:coverage` found on its first run is corrected:
