@@ -154,11 +154,11 @@ SecureHeaders → ErrorHandler → Metrics → RateLimit (probe) → Probe → T
 
 The same error handler sits there twice: the second one, right after `TracingMiddleware`, turns an exception into the response before the tracing middleware counts it.
 
-`SecurityMiddleware` reads `_classname` + `_method` from the request attributes (set by `CoreRoutingMiddleware`), runs the optional `SubjectResolverInterface` (SEC-05 — a resolution failure denies fail-closed), then delegates to `SecureContainer::analyze($controller, $method, $request, $resolvedSubject)`:
+`SecurityMiddleware` reads `_classname` + `_method` from the request attributes (set by `CoreRoutingMiddleware`), then calls `SecureContainer::analyze($controller, $method, $request)`:
 
 1. Collects `#[Voter]` attributes from the method **and** its declaring class.
 2. **Fail-closed:** if the voter list is empty AND no method-level `#[PublicAccess]` is attached → `SecurityException(403)`.
-3. Otherwise resolves each voter from the PSR-11 container and runs `VoterInterface::decide($ctx, $subject)` — the resolved subject when a resolver is wired, else the PSR-7 request; any `false` → `SecurityException(403)`.
+3. Otherwise resolves each voter from the PSR-11 container and runs `VoterInterface::decide($ctx, $subject)`; any `false` → `SecurityException(403)`. The subject is the entity the optional `SubjectResolverInterface` loads (SEC-05), asked only when the action has a voter, else the PSR-7 request. A resolver that throws denies the request.
 4. Any failure → `SecurityExceptionInterface` → RFC 7807 `403` via the error handler.
 
 `CsrfMiddleware` runs the CSRF check on actions tagged `#[RequiresCsrfToken]`, using the SID published by `AnonymousSessionMiddleware`.

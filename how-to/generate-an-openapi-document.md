@@ -1,6 +1,6 @@
 # How to Generate an OpenAPI Document
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *OpenAPI 3.1 from your routes and DTOs, and Swagger UI in development (API-01, RFC-016)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *OpenAPI 3.1 from your routes and DTOs, and Swagger UI in development (API-01, RFC-016)*
 
 This guide produces an OpenAPI 3.1 description of your API from the code it already has, refines it where a
 signature cannot say enough, and browses it while you develop. Every class and option named here is in the

@@ -1,6 +1,6 @@
 # Log Reference (`waffle-commons/log`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *No behavioural changes since Beta-1*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *An exception in the context is described; one bad byte no longer costs the record*
 > **PSR Compliance:** PSR-3 (`Psr\Log\LoggerInterface`, `AbstractLogger`)
 
 PSR-3 logger that emits JSON-formatted records to a stream. Optimised for Docker / Kubernetes deployments where logs are collected from `stdout` / `stderr`.
@@ -31,7 +31,7 @@ final class StreamLogger extends AbstractLogger
 | :--- | :--- | :--- |
 | `streamPath` | `php://stderr` | Any fopen-able stream. `php://stdout`, `php://stderr`, a file path. |
 | `channel` | `LogChannel::APP` | Channel name written into every record. |
-| `permissions` | `0644` | UNIX mode applied if the stream is a regular file that the logger had to create. Ignored for `php://*` streams. |
+| `permissions` | `0644` | UNIX mode set on the file each time a logger opens it, whether it existed or not. Not applied to `php://*` streams. |
 
 The constructor opens the stream in `ab` mode (append-binary). If the stream cannot be opened, `Psr\Log\InvalidArgumentException` is thrown.
 
@@ -55,13 +55,15 @@ Every line is a single JSON object — newline-delimited, Monolog-shaped, log-co
 | :--- | :--- |
 | `channel` | The channel passed to the constructor. |
 | `message` | The interpolated message (PSR-3 placeholder substitution). |
-| `context` | The full context array passed by the caller. |
-| `level` | RFC 5424 / Monolog-compatible integer (`debug=100`, `info=200`, `notice=250`, `warning=300`, `error=400`, `critical=500`, `alert=550`, `emergency=600`; unknown level → `0`). |
+| `context` | The context array passed by the caller; an empty one is written `[]`. A `Throwable` value is described, see below. |
+| `level` | Monolog's integer for the PSR-3 level (`debug=100`, `info=200`, `notice=250`, `warning=300`, `error=400`, `critical=500`, `alert=550`, `emergency=600`; unknown level → `0`). |
 | `level_name` | The upper-cased PSR-3 level string (`DEBUG` … `EMERGENCY`). |
 | `datetime` | `new DateTimeImmutable()->format(DateTimeInterface::RFC3339_EXTENDED)` (millisecond precision). |
 | `extra` | Always `[]` — placeholder for future extensibility. |
 
 The record is serialised with `json_encode()`, slashes and Unicode left readable. A byte that is not valid UTF-8, in the message or in any context value, becomes `U+FFFD` (since `0.1.0-beta8`). When the context still cannot be encoded (a recursion, a resource, `NAN`, an object whose `jsonSerialize()` throws), the logger does not throw: the record keeps its channel, level, message and date, and its `context` is replaced by one entry, `{"log_error": "Log Serialization Failed: …"}`. During placeholder interpolation, only scalar-castable context values (non-arrays; objects with `__toString()`) are substituted into the message.
+
+**A `Throwable` in the context** (since `0.1.0-beta8`) is written as an object with its `class`, `message`, `code`, `file`, `line`, `trace` and `previous`; `json_encode()` alone would give `{}`. The trace keeps the first 20 frames (`StreamLogger::MAX_TRACE_FRAMES`), without the arguments of the calls, which may hold credentials, and `previous` follows 5 causes at most (`StreamLogger::MAX_PREVIOUS_DEPTH`).
 
 ## `LogChannel` — predefined channels
 
@@ -93,13 +95,13 @@ $auditLogger    = new StreamLogger(streamPath: '/var/log/audit.log',
                                    permissions: 0o600);
 ```
 
-The skeleton's `AppKernelFactory` constructs distinct `StreamLogger` instances per channel and injects them where appropriate (`SecurityMiddleware` takes the `SECURITY` channel, the kernel itself takes `CORE`, …).
+The skeleton builds every logger through `App\Factory\LoggerFactory::create($channel)`, so all channels share one destination: `php://stderr`, or the stream or file that the `WAFFLE_LOG_STREAM` process variable names. The security middlewares write to the `SECURITY` channel, the kernel and the runtime to `CORE`.
 
 ## Worker-mode safety
 
 - The stream resource is opened once in the constructor and reused across all `log()` calls.
 - No buffering at the PHP level — every record is written and (for `php://stderr` / `php://stdout`) flushed by the SAPI.
-- `final` class with `readonly` constructor properties — no mutation across requests.
+- Nothing changes after the constructor: the parameters are `readonly`, and the stream is never replaced.
 
 ## PSR-3 placeholder interpolation
 

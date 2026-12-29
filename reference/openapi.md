@@ -1,6 +1,6 @@
 # OpenAPI Reference (`waffle-commons/openapi`)
 
-> **Release:** `0.1.0-beta7` &nbsp;|&nbsp; *OpenAPI 3.1 generated from `#[Route]` and typed DTOs (API-01, RFC-016)*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *OpenAPI 3.1 generated from `#[Route]` and typed DTOs (API-01, RFC-016); the documentation route is off unless `enabled`*
 > **Requires:** PHP 8.5.14+. Depends only on `waffle-commons/contracts`, `waffle-commons/utils` (the DTO-shape reader it
 > shares with the [serializer](serializer.md)) and the PSR interfaces.
 > Task guide: [How to Generate an OpenAPI Document](../how-to/generate-an-openapi-document.md).

@@ -1,6 +1,6 @@
 # Fail-Closed ABAC
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Architectural choice retained from Beta-1*
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Architectural choice retained from Beta-1; the opt-out is on methods only since `0.1.0-beta6` (SEC-05)*
 > **Diátaxis quadrant:** Explanation
 > **Tracks:** SEC-02
 
@@ -14,9 +14,9 @@ Starting with Beta-1, a controller action that carries no `#[Voter]` attributes 
 
 ## What happens now
 
-`analyze()` rejects the call as soon as it observes an empty voter list, **unless** the target carries a `#[PublicAccess]` attribute. The denial is a `SecurityException` with HTTP code `403`, rendered by `ErrorHandlerMiddleware` the same way any other access denial is rendered.
+`analyze()` rejects the call as soon as it observes an empty voter list, **unless** the target method carries a `#[PublicAccess]` attribute. The denial is a `SecurityException` with HTTP code `403`, rendered by `ErrorHandlerMiddleware` the same way any other access denial is rendered.
 
-This makes "I forgot to wire a Voter" loud rather than invisible. Forgetting `#[Voter]` produces an outage in development; the developer adds either a real voter or `#[PublicAccess]` and ships. The class of bug where production silently exposes an admin endpoint because a Voter never landed is, by construction, impossible.
+This makes "I forgot to wire a Voter" loud rather than invisible. Forgetting `#[Voter]` produces an outage in development; the developer adds either a real voter or `#[PublicAccess]` and ships. The class of bug where production silently exposes an admin endpoint because a Voter never landed cannot happen while `SecurityMiddleware` is in the pipeline.
 
 ## Why `#[PublicAccess]` exists
 
@@ -34,23 +34,22 @@ final class HealthController
 
 The attribute is documentation as much as it is mechanism. A `git grep PublicAccess` enumerates every intentional public endpoint in the codebase — exactly the inventory a security reviewer wants.
 
-## Class-level vs method-level placement
+## Why the opt-out goes on methods only
 
-- **On the class:** every action in the controller is treated as public *unless* the action itself carries a `#[Voter]`. Method-level voters always override the class-level default.
-- **On a method:** only that specific action is public; sibling actions still require their own voters or `#[PublicAccess]`.
+Until `0.1.0-beta6`, `#[PublicAccess]` on a class opened all its actions. That put the old problem back in a smaller place: a method added to the class months later was public too, and nobody had decided so. The attribute now targets methods (SEC-05). On a class it does nothing, and its actions answer 403.
 
-The asymmetry favors explicitness: a method that needs protection cannot be accidentally exempted by something written at the class level.
+The rule is not symmetric. A `#[Voter]` on the class protects every action of the class, and an action cannot opt out of it with `#[PublicAccess]`: something written at the class level can close actions, never open them.
 
 ## Order of checks inside `analyze()`
 
 1. Reflect on the controller class and target method.
 2. Collect all `#[Voter]` attributes from both.
 3. If the list is empty:
-   - if the method or class carries `#[PublicAccess]`, return successfully;
-   - otherwise throw `SecurityException(403, …)`.
-4. Otherwise, run every voter; the first that returns `false` throws `SecurityException(403, …)` (consensus pattern — every voter must approve).
+   - if the method carries `#[PublicAccess]`, return successfully;
+   - otherwise throw a `SecurityException` of code 403.
+4. Otherwise, resolve the subject under decision (the entity a `SubjectResolverInterface` finds, when one is wired; else the request), then run every voter. The first that returns `false` throws a `SecurityException` of code 403 (consensus pattern: every voter must approve).
 
-The new logic only adds step 3; the voting semantics for non-empty lists are unchanged.
+A voter that is missing, that the container cannot build, or that is not a voter denies the request as well, with code 500: the fault is in the configuration.
 
 ## What this means for existing controllers
 
