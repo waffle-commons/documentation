@@ -45,7 +45,7 @@ it:
 | Requirement | `0.1.0-beta7` | `0.1.0-beta8` | Why |
 |---|---|---|---|
 | PHP, in every package | `^8.5` | `^8.5.14` | The security release of December 2026. The skeleton image runs it, under FrankenPHP 1.14.3. Pin its `php8.5` tag: since FrankenPHP 1.14.0, `php8` is PHP 8.6. |
-| `predis/predis`, required by `waffle-commons/cache` | `^2.4` | `^3.8.2` | The first release without the published advisories. An application that pins `^2` moves to `^3.8.2` in the same update. |
+| `predis/predis`, required by `waffle-commons/cache` | `^2.4` | `^3.9.0` | The first release without the published advisories. An application that pins `^2` moves to `^3.9.0` in the same update. |
 | `web-auth/webauthn-lib`, required by `waffle-commons/auth` | `^5.3` | `^5.3.18` | The first release without the published advisories. |
 | `symfony/serializer`, required by `waffle-commons/auth` | `^8.1` | `~8.1.15 \|\| ^8.2.2` | The same. 8.2.0 and 8.2.1 are affected too. |
 | `symfony/http-client`, required by `waffle-commons/telemetry-otel` | `^8.1` | `~8.1.15 \|\| ^8.2.2` | The same. 8.2.0 and 8.2.1 are affected too. |
