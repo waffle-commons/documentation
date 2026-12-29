@@ -37,6 +37,14 @@ Released in lockstep with the Waffle Commons umbrella tag.
     members that no longer exist.
   - `reference/security.md` says what each of the ten security levels checks. The index said that every enum lives in
     an `Enum` namespace and that there are nine makers: such a namespace holds only enums, and the makers are ten.
+- Six pages that still carried an older stamp are read against the beta8 code and corrected:
+  - `reference/connection-pool.md`, `how-to/configure-connection-pooling.md` and
+    `explanation/connection-pooling.md`: a write request commits when its controller returns any response, a `4xx` or a
+    `5xx` included, and only an exception rolls back (the pages said `2xx`); each worker has its own pool, so the
+    database must accept W × `maxConnections` connections; the size is configurable; two examples did not run.
+  - `reference/telemetry-otel.md`: `OtelTracer::reset()`, what `end()` does when called again, and what is required.
+  - `explanation/architecture.md`: the 25 components (it listed 21), what the guard enforces, the middleware order.
+  - `explanation/performance.md`: where a proxied body is held, and which claims are measured. Its figures are unchanged.
 - The tutorials, followed on the beta8 tree: `tutorials/quick-start.md` and `tutorials/first-async-and-telemetry.md`
   from end to end, `tutorials/first-secured-crud-endpoint.md` except its two database steps, whose footer keeps its
   older version until they are. The commands, the code and the answers are those of today, a refused token's 401

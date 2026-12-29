@@ -1,7 +1,7 @@
 # Connection Pool Reference (`waffle-commons/data`)
 
-> **Release:** `0.1.0-beta6` &nbsp;|&nbsp; *Memory-resident DB pooling — DBAL-01/DBAL-02 (AXE4), an RFC-022 extension*
-> **Requires:** PHP 8.5.14+, `ext-pdo`. The Redis pool additionally suggests `ext-redis` (injected, never hard-required). Depends only on `waffle-commons/contracts`.
+> **Release:** `0.1.0-beta8` &nbsp;|&nbsp; *Memory-resident DB pooling — DBAL-01/DBAL-02 (AXE4), an RFC-022 extension*
+> **Requires:** PHP 8.5.14+, `ext-pdo`. The Redis pool additionally suggests `ext-redis` (injected, never hard-required). Depends only on `waffle-commons/contracts` and `waffle-commons/utils`.
 
 The authoritative API listing for memory-resident connection pooling: the backend-neutral pool contracts, the two shipped pools (`PDOConnectionPool`, `RedisConnectionPool`), the lease handles they dispense, and the failsafe `TransactionIsolationMiddleware`. For the design reasoning (heal-on-lease, reset-rolls-back, connection affinity) see [Explanation: Memory-Resident Connection Pooling](../explanation/connection-pooling.md); the pool also appears in the broader [data reference](data.md).
 
@@ -110,7 +110,7 @@ public function idleCount(): int;
 public function activeCount(): int;
 ```
 
-- **Heal-on-lease** — every idle client is probed via `$healthCheck` (a `PING`) before dispensing; a dropped client is discarded and replaced transparently.
+- **Heal-on-lease** — an idle client is probed via `$healthCheck` (a `PING`) before dispensing; a dropped client is discarded, and this lease opens a new one. One lease runs one probe at most, since the probe of a dead client can last a whole socket timeout.
 - **`reset()`** returns borrowed handles to the idle set and, when `onReset` is wired, runs it on each idle client (a `DISCARD`/`UNWATCH`) so an open `MULTI`/`WATCH` never bleeds into the next request. A throwing `onReset` is swallowed (it runs inside `Container::reset()` and must never escape); the broken client is reaped by the next heal-on-lease probe.
 - `release()`, `idleCount()`, `activeCount()`, exhaustion, and the `maxConnections < 1` guard behave exactly as on `PDOConnectionPool`.
 
@@ -118,8 +118,8 @@ public function activeCount(): int;
 
 `final readonly` views minted by the pools; the pools identify them by the underlying handle's `spl_object_id()`.
 
-- **`PdoConnection`** — `__construct(PDO $pdo, string $pingQuery = 'SELECT 1')`. `pdo(): PDO`, `isAlive(): bool` (runs `pingQuery`, `closeCursor()`, catches `PDOException`).
-- **`RedisConnection`** — `__construct(object $client, Closure $healthCheck)`. `client(): object`, `isAlive(): bool` (delegates to `$healthCheck`).
+- **`PdoConnection`** — `__construct(PDO $pdo, string $pingQuery = 'SELECT 1')`. `pdo(): PDO`, `isAlive(): bool` (runs `pingQuery`, then `closeCursor()`; any failure reads as dead, it never throws).
+- **`RedisConnection`** — `__construct(object $client, Closure $healthCheck)`. `client(): object`, `isAlive(): bool` (only `true` from `$healthCheck` proves the client alive; a check that throws reads as dead).
 
 ## Failsafe transaction middleware — `Waffle\Commons\Data\Middleware\TransactionIsolationMiddleware`
 
@@ -136,15 +136,15 @@ public function process(ServerRequestInterface $request, RequestHandlerInterface
 ```
 
 - Non-write verbs pass straight through to `$handler->handle()`.
-- For a write verb: `beginRequestScope()` pins one connection (DBAL-01), `beginTransaction()`, run the handler, then `commit()` on a normal return.
+- For a write verb: `beginRequestScope()` pins one connection (DBAL-01), `beginTransaction()`, run the handler, then `commit()` when the handler returns a response, whatever its status.
 - On **any** uncaught `Throwable`: roll back quietly (`inTransaction()` → `rollBack()`, swallowing a `PDOException` from an already-severed connection) and **rethrow the original error** unchanged.
 - A `finally` calls `endRequestScope()`, unpinning and returning the handle every time.
-- **Pipeline ordering:** place this INSIDE the error handler (after Security, before the Dispatcher) so a thrown exception unwinds through the middleware — which rolls back and rethrows — before the error handler renders it. A write controller that catches its own exception and returns a `2xx` will COMMIT, by design.
+- **Pipeline ordering:** place this INSIDE the error handler (after Security, before the Dispatcher) so a thrown exception unwinds through the middleware — which rolls back and rethrows — before the error handler renders it. Only an exception rolls back: a controller that catches its own failure and returns a response, a `4xx` or a `5xx` included, commits what it had written, by design.
 - **Default write methods:** the `DEFAULT_WRITE_METHODS` constant is `['POST', 'PUT', 'PATCH', 'DELETE']`; pass a custom `$writeMethods` list to widen or narrow it. Methods are compared case-insensitively (`strtoupper`).
 
 ## Worker-safety contract
 
-`PDOConnectionPool` and `RedisConnectionPool` are the only stateful objects in the relational/key-value path, and their state is explicitly recyclable via `reset()`. The lease handles and the middleware are stateless/immutable (`final readonly`) — the only transactional state lives on the pooled connection, which `reset()` rolls back if the middleware's `finally` was ever skipped. The kernel calls `reset()` between worker iterations, so no per-request state (pinned lease, open transaction, prepared-statement cache, `MULTI`/`WATCH`) leaks across the FrankenPHP worker boundary, and the component passes the `igor-php` worker-mode audit with zero findings.
+`PDOConnectionPool` and `RedisConnectionPool` are the only stateful objects in the relational/key-value path, and their state is explicitly recyclable via `reset()`. The lease handles and the middleware are stateless/immutable (`final readonly`) — the only transactional state lives on the pooled connection, which `reset()` rolls back if the middleware's `finally` was ever skipped. The kernel calls `reset()` between worker iterations, so no per-request state (pinned lease, open transaction, prepared-statement cache, `MULTI`/`WATCH`) leaks across the FrankenPHP worker boundary, and the `igor-php` worker-mode audit reports no dangerous state (0 KO).
 
 ## Wiring (skeleton / workspace)
 
@@ -160,8 +160,8 @@ $container->set(PDOConnectionPool::class, $pool);
 $stack->add(new TransactionIsolationMiddleware($pool));
 ```
 
-`maxConnections` is a constructor parameter (default `8`) — the templates do not currently expose it as a `waffle.database.*` config key; override it by constructing the pool yourself. See [How to: Configure Connection Pooling](../how-to/configure-connection-pooling.md) for the end-to-end recipe.
+The size comes from `waffle.database.pool_size` (`DB_POOL_SIZE`, `8` by default) and the freshness window from `waffle.database.ping_freshness_ms` (`500`); the timeouts of the same block are in [Every configuration key](configuration-keys.md). See [How to: Configure Connection Pooling](../how-to/configure-connection-pooling.md) for the end-to-end recipe.
 
 ***
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.14+.*

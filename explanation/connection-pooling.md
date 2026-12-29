@@ -1,4 +1,4 @@
-# Memory-Resident Connection Pooling (Beta-5)
+# Memory-Resident Connection Pooling
 
 > **Status:** shipped in `waffle-commons/data` (+ contracts) for `0.1.0-beta5` (DBAL-01/DBAL-02, AXE4 — an RFC-022 extension).
 > **Companion pages:** [Connection Pool reference](../reference/connection-pool.md) · [How to: Configure Connection Pooling](../how-to/configure-connection-pooling.md) · [The Universal Data & Persistence Layer](data-persistence.md).
@@ -11,9 +11,9 @@ Under FrankenPHP the PHP process loops — one boot, then thousands of request i
 
 A resident worker needs the middle ground: a small set of connections kept **warm** across iterations, **health-checked** before each use, and **scrubbed** of request-scoped state at the end of every loop so nothing leaks from request A into request B. That is the connection pool.
 
-## Heal-on-lease: a dead socket never reaches the caller
+## Heal-on-lease: a dead connection is replaced, not lent
 
-The pool keeps an *idle set* of established handles. When a caller borrows one (`acquire()`), the pool runs a lightweight liveness probe **before** dispensing it — a `SELECT 1` for relational connections, a `PING` health-check closure for Redis. A handle that fails the probe is silently discarded and a fresh one is created via the injected factory; the caller only ever receives a connection that answered a moment ago. This is "ping-before-dispense" / "heal-on-lease": severed sockets self-heal transparently, so the classic "MySQL server has gone away after idle" failure simply cannot surface.
+The pool keeps an *idle set* of established handles. When a caller borrows one (`acquire()`), the pool runs a lightweight liveness probe **before** dispensing it — a `SELECT 1` for relational connections, a `PING` health-check closure for Redis. A handle that fails the probe is silently discarded and a fresh one is created via the injected factory; the caller receives a connection that answered a moment ago. This is "ping-before-dispense" / "heal-on-lease": a connection the server closed while it was idle, the classic "MySQL server has gone away", is replaced before anyone uses it. A connection that drops after the probe, during the request, still fails that request.
 
 The probe cost is a trivial query per borrow — one round trip for Redis, two under PostgreSQL, where pdo_pgsql runs `PDO::query()` as a prepared statement — which is still far cheaper than the alternative (reconnect-on-every-request), which pays a full handshake.
 
@@ -27,18 +27,18 @@ That bound is the trade-off you choose with the window, which is why the library
 
 ## Bounded by construction
 
-The pool is bounded: `maxConnections` (default `8`) is a hard ceiling on how many connections can be *simultaneously borrowed*. When every connection is in use and a new one is requested, the pool raises a `DatabaseException` ("Connection pool exhausted") rather than opening an unbounded number of sockets — a runaway request pattern can never exhaust the database's connection slots or balloon worker memory. Internally every handle is keyed by its `spl_object_id()`, so the same physical connection can never be double-counted or double-pooled.
+The pool is bounded: `maxConnections` (default `8`) is a hard ceiling on how many connections can be *simultaneously borrowed*. When every connection is in use and a new one is requested, the pool raises a `DatabaseException` ("Connection pool exhausted") rather than opening an unbounded number of sockets — a worker never takes more than its share of the database's connections. The ceiling is per worker, because each worker has its own pool: with W workers, the database must accept up to W × `maxConnections` connections. Internally every handle is keyed by its `spl_object_id()`, so the same physical connection can never be double-counted or double-pooled.
 
 ## Reset-rolls-back: the worker-iteration boundary
 
-The pool is the **only** stateful object in the data component, and its state is explicitly recyclable. `ConnectionPoolInterface` itself extends `ResettableInterface`, so every pool exposes `reset()`, and the kernel calls `reset()` between worker iterations (the same mechanism that closes PSR-7 streams — see [lifecycle](lifecycle.md)). On `reset()` the pool:
+The pools are the only objects of the data component that keep request state, and that state is explicitly recyclable. `ConnectionPoolInterface` itself extends `ResettableInterface`, so every pool exposes `reset()`, and the kernel calls `reset()` between worker iterations (the same mechanism that closes PSR-7 streams — see [lifecycle](lifecycle.md)). On `reset()` the pool:
 
 1. returns every borrowed handle to the idle set;
-2. **rolls back any still-open transaction** — a request that crashed mid-transaction must never leak a held lock or a half-applied write into the next iteration;
+2. **rolls back any still-open transaction** — a request that crashed mid-transaction must never leak a held lock or a half-applied write into the next iteration. When the rollback fails, as it does on a connection the database dropped, that connection is never lent again (*since `0.1.0-beta8`*);
 3. clears the per-connection prepared-statement cache;
 4. drops any request-scoped connection affinity (see below).
 
-The underlying sockets stay open, so the next request reuses warm connections — but no per-request state crosses the boundary. This is what keeps the component **Igor-clean**: `wfl igor` reports the pool as resettable with zero residual state, and the memory curve stays flat (`ΔM = 0`).
+The underlying sockets stay open, so the next request reuses warm connections — but no per-request state crosses the boundary. This is what the worker-safety audit checks: `wfl igor` reports no dangerous state in the component (0 KO).
 
 The Redis pool mirrors this: its `reset()` returns handles and runs an optional `onReset` hook (a `DISCARD`/`UNWATCH`) so an open `MULTI`/`WATCH` never bleeds into the next request. A throwing reset hook is swallowed — a client too broken to scrub is reaped by the next heal-on-lease probe — because `reset()` runs inside the container's reset and must never throw.
 
@@ -50,11 +50,11 @@ For every write verb (`POST`/`PUT`/`PATCH`/`DELETE` by default) the middleware:
 
 - pins one connection for the whole request via `beginRequestScope()` (connection affinity, DBAL-01), so **every** repository `acquire()` during that request returns the *same* pinned lease and all their writes run inside one transaction;
 - `beginTransaction()` before the handler runs;
-- `commit()` when the handler returns normally;
+- `commit()` when the handler returns a response, whatever its status;
 - on **any** uncaught throwable, rolls back and rethrows the original error;
 - unpins and returns the handle in a `finally` (`endRequestScope()`).
 
-The result is that lock/transaction leakage across worker iterations is structurally impossible: either the write commits cleanly or it is rolled back before the error handler ever renders the failure. (A controller that catches its own exception and returns a `2xx` will commit — by design.) And even if the `finally` were somehow skipped, the pool's `reset()` rolls back the straggler on the way out — defence in depth.
+The result is that a transaction ends with its request: it is committed, or rolled back before the error handler renders the failure. (Only an exception rolls back: a controller that catches its own failure and returns a response, even a `5xx`, commits what it had written, by design.) And even if the `finally` were somehow skipped, the pool's `reset()` rolls back the straggler on the way out — defence in depth.
 
 ### Why affinity matters
 
@@ -68,4 +68,4 @@ This is the same discipline as the rest of the persistence layer (see [The Unive
 
 ***
 
-> *Verified for Waffle Framework 0.1.0-beta6 running on PHP 8.5.6+.*
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.14+.*
