@@ -37,7 +37,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - The routing and AOT pages: the router reads its routes from the code at every worker boot and uses no cache;
     `route:compile` is an export that no framework code loads, although the pages said `WAFFLE_AOT=1` used it.
   - `reference/queue.md` and `how-to/run-background-jobs.md`: a `QueueException` for a failed command has no previous
-    exception, and the queue commands print the control characters of a reason as C escapes.
+    exception, and the queue commands print the control characters of a reason as C escapes; so does every command
+    (`reference/console.md`).
   - `reference/auth.md`, `reference/webauthn.md` and `how-to/authentication.md`: an RS256 key is an RSA key of 2048
     bits or more, a key provider that is down is asked again once every 10 seconds, a weak Basic hash is reported to
     the logger, and what a passkey login does with an unknown credential. `WebAuthnCeremony::finishRegistration()` and
