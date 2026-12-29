@@ -33,7 +33,7 @@ We follow the **Diátaxis** documentation framework to help you find exactly wha
 ## 🚀 Quick Navigation
 
 ### New to Waffle?
-- [**Installation & First App**](tutorials/quick-start.md): Get up and running in 5 minutes with Docker.
+- [**Installation & First App**](tutorials/quick-start.md): create a project with nothing but Docker, then write an endpoint that validates its own input.
 - [**Your First Secured CRUD Endpoint**](tutorials/first-secured-crud-endpoint.md): Fail-closed ABAC, `#[Voter]`, CSRF, property-hook validation, and a pooled transactional write — step by step.
 - [**First Steps with Async Work and Telemetry**](tutorials/first-async-and-telemetry.md): Defer post-response work, scrape `/waffle-metrics`, and read the memory gauges.
 

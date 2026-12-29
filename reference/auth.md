@@ -54,6 +54,22 @@ The constants are typed (`public const string`, `public const int`).
 `ClientIpHijackingExceptionInterface` (403). `AuthenticationChallengeExceptionInterface` (extends `AuthExceptionInterface`; `challenge(): string` returns the `WWW-Authenticate` field value, exactly one `Bearer` or `Basic` challenge, never empty and never containing CR or LF; implementations default to 401). Plus `MissingAuthSecretExceptionInterface`
 (500, fail-closed boot) and `OauthExceptionInterface` (502).
 
+Each has its class in `Waffle\Commons\Auth\Exception`:
+
+| Class | Code | Thrown when |
+|---|---|---|
+| `AuthenticationException` | 401 | a scheme claimed the request and rejected what it carried |
+| `AuthenticationChallengeException` | 401 | the same, answering with the scheme's challenge (HTTP Basic) |
+| `InvalidTokenException` | 401 | a bearer token fails: its structure, algorithm, signature, key or claims; it carries the `Bearer` challenge |
+| `InvalidAssertionException` | 403 | an assertion is malformed, lacks a claim, or has too wide a time window |
+| `SignatureVerificationException` | 403 | its MAC does not match |
+| `ExpiredAssertionException` | 403 | its `exp` is past, or its `iat` in the future |
+| `ClientIpHijackingException` | 403 | its `iph` is not the hash of the address observed |
+| `MissingAuthSecretException`, `InvalidCredentialConfigurationException` | 500 | a configured secret or credential is refused, at construction |
+| `InsecureCredentialTransportException` | 500 | an outbound provider would send credentials over plain HTTP to a host listed for `https`; a PSR-18 `RequestExceptionInterface` |
+| `OauthException` | 502 | the OAuth or OIDC flow fails at the provider |
+| `ClientCredentialsException` | 502 | the client-credentials grant fails while an outbound request is prepared; also a PSR-18 client exception |
+
 ## Implementations (`Waffle\Commons\Auth`)
 
 | Class | Notes |
@@ -83,9 +99,15 @@ The constants are typed (`public const string`, `public const int`).
 | `Oauth\Transaction\OauthTransactionCodec` | Signed short-TTL cookie codec — `__construct(#[\SensitiveParameter] string $secret, int $ttl = Constant::OAUTH_TRANSACTION_TTL)` (the [key-material rule](#the-key-material-rule), or `MissingAuthSecretException`) · `encode()`, `decode()` (403 on tamper/expiry). The codec returns a cookie-safe value (`base64url(JSON).hex(HMAC-SHA256)`); the application chooses the cookie name. |
 | `Client\AuthenticatedClient` | PSR-18 decorator — `__construct(ClientInterface $inner, list<CredentialsProviderInterface> $providers)`. |
 | `Client\AuthenticatedSettlingClient` | The same decorator over a settling client — `__construct(ClientInterface&SettlingClientInterface $inner, list<CredentialsProviderInterface> $providers)`. Every request of a batch gets its credentials, and `sendRequests()`, `settleRequests()` and `promise()` reach the inner client as one batch or promise. Put it under the resilience decorators so credentials are applied again on every attempt. |
-| `Credential\AssertionCredentialsProvider` | `__construct(AssertionSignerInterface $signer, SecurityContextInterface $context, list<string> $allowedHosts, ?string $tenant = null)` — no identity/IP ⇒ no header. |
+| `Credential\AssertionCredentialsProvider` | `__construct(AssertionSignerInterface $signer, SecurityContextInterface $context, list<string> $allowedHosts, ?string $tenant = null, ?string $peerIp = null)` — no identity/IP ⇒ no header. The receiver checks the assertion's `iph` against the address **it** observes, which between two services is the sender's: set `$peerIp` to that address (the pod's egress IP), unless the receiver's web server restores the end user's from a trusted header. |
 | `Credential\BearerCredentialsProvider` / `ApiKeyCredentialsProvider` / `BasicCredentialsProvider` | Static credentials, host-gated, never overwrite. |
 | `Credential\ClientCredentialsProvider` | `__construct(OauthClientInterface $oauth, CacheInterface $cache, list<string> $allowedHosts, ?string $scope = null, string $cacheKey = 'waffle.auth.client_credentials')` — token cached until 30 s before expiry. |
+| `Credential\HostAllowList` | The gate the outbound providers share — `__construct(list<string> $entries)`, each `[http(s)://]host[:port]`, `https` on port 443 by default · `supports(RequestInterface $request): bool` · `allows(UriInterface $uri): bool`. |
+| `Client\Credentials` | The step both clients share — `applied(list<CredentialsProviderInterface> $providers, RequestInterface $request): RequestInterface`: each provider that supports the request adds its header, in registration order. |
+| `Jwt\JwtParts` | What `JwtParser` returns: `$header`, `$claims`, `$signature`, and the `$signingInput` the signature covers. |
+| `Jwt\Key\JwkSet` | The key selection of `JwksKeyResolver`: RSA signature keys only, of `MIN_MODULUS_BITS` (2048) bits or more. |
+| `Oauth\SecureUrl` | `isSecure(string $url): bool` — an identity provider's URL is `https://`, or plain HTTP to a loopback host. |
+| `Oauth\TokenSet` | What the token endpoint returned — `fromTokenResponse(array $data, ?int $issuedAt = null): self` · `isExpired(int $now): bool`. |
 
 ## The key-material rule
 

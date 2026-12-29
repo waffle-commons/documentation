@@ -21,6 +21,9 @@ Pure-function helper services used across the ecosystem. No I/O. No state across
 | `Waffle\Commons\Utils\Http\NumericHost` | Tells a dotted-quad IPv4 address from the numeric spellings a resolver would turn into one (*since `0.1.0-beta8`*). See [below](#numerichost--a-number-that-is-not-an-address). |
 | `Waffle\Commons\Utils\Http\LoggedRequestTarget` | What a log line records of a request's target: its path and its query's names, never a value (*since `0.1.0-beta8`*). |
 | `Waffle\Commons\Utils\Http\RequestBodyError` | How a request says that its body was not decoded (*since `0.1.0-beta8`*). See [below](#requestbodyerror--a-body-that-was-not-decoded). |
+| `Waffle\Commons\Utils\File\AtomicFile` | Writes a file whole or not at all, through a temporary file renamed over the target: `write(string $path, string $contents, ?int $mode = null, bool $lock = false, ?Closure $verify = null): bool` (*since `0.1.0-beta8`*). |
+| `Waffle\Commons\Utils\File\PhpLint` | Checks a generated PHP file with `php -l` before it replaces a real one: `passes(string $path, string $php = PHP_BINARY): bool` (*since `0.1.0-beta8`*). |
+| `Waffle\Commons\Utils\Dto\UserRegistrationInput` | A demonstration DTO: four properties whose `set` hooks each call one `Assert` method. Read it as an example; an application writes its own. |
 | `Waffle\Commons\Utils\Error\ErrorCapture` | Runs a call with its warnings and notices kept quiet, without `@`, and returns the last one (*since `0.1.0-beta8`*). See [below](#errorcapture--warnings-without-). |
 
 The three `Service\*` classes are `final readonly`. None of them touch superglobals or filesystem state beyond what's passed to them explicitly. `Assert` has its own section below.
@@ -117,31 +120,31 @@ The surface is split into four concern families, each a trait composed into `Ass
 
 ### Methods
 
-Each *assertion* accepts an optional trailing `?string $message` to override the default error text. Numeric methods return the number unchanged; string methods return the **normalised** value. The two SSRF predicates (`isPublicIp`, `ipInCidr`) instead return `bool` and never throw — they are matchers, not assertions.
+The `…` stands for the last argument of every *assertion*, `?string $message = null`, which replaces the default error text. Numeric methods return the number unchanged; string methods return the **normalised** value. The two SSRF predicates (`isPublicIp`, `ipInCidr`) instead return `bool` and never throw — they are matchers, not assertions.
 
 | Method | Validates | Returns |
 | :--- | :--- | :--- |
-| `email(string, ?string): string` | RFC e-mail | trimmed + lower-cased |
-| `uuid(string, ?string): string` | UUID v4 / v5 | trimmed + lower-cased |
-| `length(string, int $min, int $max, ?string): string` | inclusive `mb_strlen` window | value unchanged |
-| `regex(string, string $pattern, ?string): string` | PCRE match | value unchanged |
-| `notEmpty(string, ?string): string` | non-blank after trim | trimmed |
-| `greaterThanOrEqual(int\|float, int\|float, ?string)` | `>= threshold` | value unchanged |
-| `lessThanOrEqual(int\|float, int\|float, ?string)` | `<= threshold` | value unchanged |
-| `range(int\|float, int\|float $min, int\|float $max, ?string)` | inclusive window | value unchanged |
-| `positive(int\|float, ?string)` | `> 0` | value unchanged |
-| `ip(string, ?string): string` | IPv4 / IPv6 | trimmed + lower-cased |
-| `port(int, ?string): int` | `1..65535` | value unchanged |
-| `cidr(string, ?string): string` | `address/prefix`, family-bounded prefix | trimmed + lower-cased |
-| `isPublicIp(string): bool` | IP is publicly routable (not loopback / RFC 1918 / RFC 4193 / link-local / CGNAT / multicast / reserved) | `bool` — fail-closed: malformed ⇒ `false` |
-| `ipInCidr(string, string): bool` | IP falls inside a CIDR block (family-aware; v4 never matches a v6 block) | `bool` |
-| `parseCidr(string, ?string): array{0: string, 1: int}` | an IP address or `address/prefix`; the prefix is decimal digits only, at most the family's bit length; the value is not trimmed (*since `0.1.0-beta8`*) | the packed network address (`inet_pton()` form, 4 or 16 bytes) and the prefix length; a bare address is a single host (32 or 128) |
+| `email(string $value, …): string` | RFC e-mail | trimmed + lower-cased |
+| `uuid(string $value, …): string` | UUID v4 / v5 | trimmed + lower-cased |
+| `length(string $value, int $min, int $max, …): string` | inclusive `mb_strlen` window | value unchanged |
+| `regex(string $value, string $pattern, …): string` | PCRE match | value unchanged |
+| `notEmpty(string $value, …): string` | non-blank after trim | trimmed |
+| `greaterThanOrEqual(int\|float $value, int\|float $threshold, …): int\|float` | `>= threshold` | value unchanged |
+| `lessThanOrEqual(int\|float $value, int\|float $threshold, …): int\|float` | `<= threshold` | value unchanged |
+| `range(int\|float $value, int\|float $min, int\|float $max, …): int\|float` | inclusive window | value unchanged |
+| `positive(int\|float $value, …): int\|float` | `> 0` | value unchanged |
+| `ip(string $value, …): string` | IPv4 / IPv6 | trimmed + lower-cased |
+| `port(int $value, …): int` | `1..65535` | value unchanged |
+| `cidr(string $value, …): string` | `address/prefix`, family-bounded prefix | trimmed + lower-cased |
+| `isPublicIp(string $ip): bool` | IP is publicly routable (not loopback / RFC 1918 / RFC 4193 / link-local / CGNAT / multicast / reserved) | `bool` — fail-closed: malformed ⇒ `false` |
+| `ipInCidr(string $ip, string $cidr): bool` | IP falls inside a CIDR block (family-aware; v4 never matches a v6 block) | `bool` |
+| `parseCidr(string $value, …): array{0: string, 1: int}` | an IP address or `address/prefix`; the prefix is decimal digits only, at most the family's bit length; the value is not trimmed (*since `0.1.0-beta8`*) | the packed network address (`inet_pton()` form, 4 or 16 bytes) and the prefix length; a bare address is a single host (32 or 128) |
 | `packedInCidr(string $packed, string $network, int $prefix): bool` | a packed address lies inside a network `parseCidr()` returned (*since `0.1.0-beta8`*) | `bool` — `false` on a family mismatch or a prefix outside the family's bit length; never throws |
-| `exists(string, ?string): string` | path exists | the safe (trimmed) path |
-| `readable(string, ?string): string` | path readable | the safe (trimmed) path |
-| `writable(string, ?string): string` | path writable | the safe (trimmed) path |
-| `safePath(string, ?string): string` | no `../` / `..\` traversal segment (plus null-byte / blank) | the safe (trimmed) path |
-| `within(string $base, string, ?string): string` | resolved target stays inside the existing `$base` directory | lexically-normalised absolute path |
+| `exists(string $path, …): string` | path exists | the safe (trimmed) path |
+| `readable(string $path, …): string` | path readable | the safe (trimmed) path |
+| `writable(string $path, …): string` | path writable | the safe (trimmed) path |
+| `safePath(string $path, …): string` | no `../` / `..\` traversal segment (plus null-byte / blank) | the safe (trimmed) path |
+| `within(string $base, string $path, …): string` | resolved target stays inside the existing `$base` directory | lexically-normalised absolute path |
 
 The file methods first screen each path for the **null-byte injection** vector (`\0`) and for emptiness before touching the filesystem. `safePath()` / `within()` additionally reject **directory traversal** (`../`, `..\`) so user-supplied path fragments cannot escape their intended location (SEC-05). `isPublicIp()` / `ipInCidr()` back the HTTP client's **SSRF** defence (SEC-02) — see [http-client.md](http-client.md).
 

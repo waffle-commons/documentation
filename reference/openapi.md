@@ -100,6 +100,10 @@ DTOs and enums are shared under `components/schemas`, named after their short cl
 two classes share it). A DTO whose request and response shapes differ, and that the document uses on both sides, gets
 two components: `Name-Input` and `Name-Output`.
 
+The generator does this with three types an application never needs: `Schema\SchemaCatalog` holds the document's
+schemas, `Schema\ComponentNames` chooses their names, and `Enum\Side` (`Input`, `Output`) says which side of the
+boundary a schema describes.
+
 ## 3. Attributes (`Waffle\Commons\Contracts\OpenApi\Attribute`)
 
 The signature cannot say everything — a summary, a tag, an error response. Three attributes add it; they live in

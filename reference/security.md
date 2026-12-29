@@ -4,10 +4,12 @@
 
 Hierarchical Attribute-Based Access Control (ABAC) for the Waffle Framework, plus a fully stateless CSRF protection layer (signed double-submit with per-browser binding) and a container decorator (`SecureContainer`) that hardens service retrieval. Enforcement is wired through PSR-15 middleware that sits after routing in the pipeline.
 
-## Canonical Beta-1 middleware order
+## Canonical middleware order
+
+The order the template apps mount (this component's own middleware: `Cors`, `AnonymousSession`, `RateLimit`, `Csrf` and `Security`):
 
 ```
-ErrorHandler → TrustedHost → Cors → AnonymousSession → Authentication → Routing → Csrf → Security → SecureHeaders → Dispatcher
+SecureHeaders → ErrorHandler → Metrics → RateLimit (probe) → Probe → Tracing → ErrorHandler → TrustedHost → Cors → AnonymousSession → RefusedCredentials (pre-auth) → Authentication → RateLimit → Routing → Csrf → Security → Transaction → Dispatcher
 ```
 
 Since `0.1.0-beta7`, `RateLimitMiddleware` sits right after `Authentication` when it is mounted
@@ -61,13 +63,20 @@ class Security extends AbstractSecurity
 
 ## The security ladder
 
-Concrete rule classes live in `src/Rule/`:
+Concrete rule classes live in `src/Rule/`, one per level. A level applies its own rule and all those below it (`Trait\SecurityTrait::isSecure(object $object, int $level = 10): void`). The first rule an object breaks throws a `SecurityException` with code `500`: the fault is in the application's wiring, not in the request.
 
-| Class | Level | Scope |
+| Level | Class | Refuses |
 | :--- | :--- | :--- |
-| `Level1Rule` | 1 | Public — minimum sanity / type-consistency check. |
-| `Level2Rule` … `Level9Rule` | 2-9 | Intermediate validators (typed properties, attribute-level constraints, CSRF cooperation). |
-| `Level10Rule` | 10 | Paranoid — maximum strictness. |
+| 1 | `Level1Rule` | Nothing in practice: the object must be an instance of its own class. |
+| 2 | `Level2Rule` | A public property without a type. |
+| 3 | `Level3Rule` | A public method of the class itself that returns `void`; the constructor and the magic methods are exempt. |
+| 4 | `Level4Rule` | A public method of the class itself without a return type, with the same exemptions. |
+| 5 | `Level5Rule` | A private property of the class itself without a type. |
+| 6 | `Level6Rule` | A property of the class itself that is not initialised. |
+| 7 | `Level7Rule` | A public method of the class itself with a parameter typed `mixed` and no default value. |
+| 8 | `Level8Rule` | A class whose name contains `Controller` and that is not `final`. |
+| 9 | `Level9Rule` | A class of the framework (`Waffle\…`) whose name contains `Service` and that is not `readonly`. |
+| 10 | `Level10Rule` | Any class that is not `final`. |
 
 The kernel reads `waffle.security.level` from `app.yaml` and constructs `Security` with that level:
 
@@ -139,7 +148,7 @@ The logical `id` prevents cross-form replay; the **binding principal** prevents 
 1. `auth:<subject>` — the authenticated identity's subject (from the `_auth_identity` attribute set by `AuthenticationMiddleware`);
 2. `anon:<sid>` — the per-browser anonymous SID (from `_anon_sid`).
 
-Folding the **subject** into the HMAC means a token minted while anonymous (`anon:…`) is mathematically invalid the instant the session authenticates (`auth:…`) — defeating **session tossing**. A null binding (no SID published) fails closed. **No PHP sessions, no cache, no server-side storage.** Validation uses `hash_equals()` for constant-time comparison (SEC-03).
+Folding the **subject** into the HMAC means a token minted while anonymous (`anon:…`) is mathematically invalid the instant the session authenticates (`auth:…`) — defeating **session tossing**. `CsrfTokenManager::issue()` returns a `CsrfToken`, an immutable value with the id, the token to send, and when it was issued and expires (`CsrfTokenInterface` in [contracts.md](contracts.md)). A null binding (no SID published) fails closed. **No PHP sessions, no cache, no server-side storage.** Validation uses `hash_equals()` for constant-time comparison (SEC-03).
 
 ### `Waffle\Commons\Security\Middleware\CorsMiddleware`
 
@@ -261,7 +270,7 @@ the contracts are in [contracts.md](contracts.md#rate-limiting-net-01).
 
 ## `SecureContainer`
 
-`Waffle\Commons\Security\Container\SecureContainer` wraps any `Waffle\Commons\Contracts\Container\ContainerInterface` and runs the security check before `get($id)` returns the service — preventing low-privilege code paths from pulling sensitive services out of the container.
+`Waffle\Commons\Security\Container\SecureContainer` wraps any `Waffle\Commons\Contracts\Container\ContainerInterface` and runs the security check before `get($id)` returns the service — preventing low-privilege code paths from pulling sensitive services out of the container. A service the check rejects is not returned: `get()` throws `Exception\RefusedServiceException` (*since `0.1.0-beta8`*), a container failure that is also a `SecurityExceptionInterface`, with the message and the code of the rule that failed and that failure as its previous exception.
 
 ## Attributes
 
@@ -292,7 +301,8 @@ Marks a controller method as requiring CSRF token validation. The `CsrfMiddlewar
 ## Security exceptions
 
 - `SecurityExceptionInterface` (in contracts) — root interface. The error handler maps this to HTTP `403`.
-- `MissingCsrfTokenException` / `InvalidCsrfTokenException` — implementations live in `src/Csrf/Exception/`.
+- `Csrf\Exception\CsrfException` — the base of the two CSRF refusals, `MissingCsrfTokenException` (no token was sent) and `InvalidCsrfTokenException` (malformed, expired, or issued for another id or binding). All three are `403`.
+- `Exception\RefusedServiceException` — see [`SecureContainer`](#securecontainer).
 
 ## PHP 8.5 features used
 

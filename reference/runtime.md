@@ -270,4 +270,4 @@ final class IgorAuditConfig
 The application wires it in `bin/waffle`:
 `$app->add(new MemoryAuditCommand(new ProcessAuditRunner(), $repoRoot, $insideContainer));`.
 The monorepo-wide script itself is the root `igor.sh`, also runnable as `wfl igor` — see
-the devops how-to [Run checks across components](../../docs/how-to/run-checks-across-components.md#the-memory-neutrality-gate-igor-php).
+the devops how-to [Run checks across components](https://github.com/waffle-commons/monorepo/blob/main/docs/how-to/run-checks-across-components.md#the-memory-neutrality-gate-igor-php).

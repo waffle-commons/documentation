@@ -3,7 +3,7 @@
 > **Release:** `0.1.0-beta8`
 > **PSR Compliance:** PSR-15 (`MiddlewareInterface`), produces RFC 7807 ("Problem Details for HTTP APIs") responses.
 
-RFC 7807 JSON error rendering plus the PSR-15 middleware that ties exceptions to it. The outermost layer of the canonical pipeline — it catches every `Throwable` thrown downstream and converts it into a structured, security-aware response.
+RFC 7807 JSON error rendering plus the PSR-15 middleware that ties exceptions to it. It sits at the top of the canonical pipeline, just inside `SecureHeadersMiddleware`: it catches every `Throwable` thrown downstream and converts it into a structured, security-aware response.
 
 ## Surface
 
@@ -78,7 +78,7 @@ Behaviour:
    - **Renderer failure** — if the renderer itself throws, the original exception is still logged at `critical` (status `500`) before the rendering failure propagates.
 3. Returns the downstream response untouched on success.
 
-The middleware is **prepended** to the stack so it wraps everything. See the [pipeline reference](pipeline.md) for the canonical Beta-1 ordering.
+The middleware is **prepended** to the stack so it wraps everything but `SecureHeadersMiddleware`, whose headers its own responses must carry. See the [pipeline reference](pipeline.md#conventional-ordering) for the order.
 
 ## Status titles
 

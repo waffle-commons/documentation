@@ -131,14 +131,23 @@ Shared, worker-safe storage (opaque key → float). The production binding keeps
 
 ### `Waffle\Commons\Telemetry\Metric\ApcuMetricStore`
 
-`final readonly` APCu binding. Counters live in the host's shared memory; a small `__index__` key tracks the live key set so `snapshot()` needs no `APCUIterator`.
+`final readonly` APCu binding. Counters live in the host's shared memory, so one scrape adds up every worker of the instance.
 
 ```php
-public function __construct(private string $prefix = 'wfl_metric:');
+public const int DEFAULT_MAX_SERIES = 10_000;
+public const string DROPPED_METRIC = 'waffle_metrics_series_dropped_total';
+
+public function __construct(
+    private string $prefix = 'wfl_metric:',
+    private int $maxSeries = self::DEFAULT_MAX_SERIES,
+);
+public static function isAvailable(): bool;
 ```
 
-- Requires `ext-apcu` (with `apc.enable_cli` under the worker SAPI). When APCu is unavailable, the app wiring should fall back to `NullMetricsRegistry`.
-- `add()` is a read-modify-write (intentionally non-atomic — metrics are approximate); the only instance field is the immutable prefix, so the store is stateless from the worker's view.
+- Requires `ext-apcu` (with `apc.enable_cli` under the worker SAPI). Gate the wiring on `isAvailable()`, never on `apcu_enabled()`, which is a fatal error without the extension, and fall back to `NullMetricsRegistry`.
+- Every write is atomic across the workers (*since `0.1.0-beta8`*): two workers that count at the same time lose no increment.
+- `$maxSeries` bounds the distinct series, that is, each metric name with its label values. Once every slot is taken, a write to a new series is dropped and counted: the store is itself a collector and exports `waffle_metrics_series_dropped_total`. A dropped-writes counter that moves means a label takes too many values.
+- The instance fields are immutable configuration, so the store is stateless from the worker's view.
 
 ## Collectors (`Waffle\Commons\Telemetry\Collector\…`)
 

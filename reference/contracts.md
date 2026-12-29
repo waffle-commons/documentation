@@ -247,8 +247,8 @@ The Semantic Query Representation (RFC-022 §3.1) is the shared language between
 | `Waffle\Commons\Contracts\Data\Query\QueryInterface` | `array $fields { get; }`, `?string $from { get; }`, `array $criteria { get; }`, `array $orderings { get; }`, `?int $limit { get; }`, `?int $offset { get; }` — immutable, compiler-agnostic, I/O-free. |
 | `Waffle\Commons\Contracts\Data\Query\ComparisonInterface` | `string $field { get; }`, `Operator $operator { get; }`, `array $values { get; }` (always a list — set and scalar operators share one shape; values are bound, never interpolated). |
 | `Waffle\Commons\Contracts\Data\Query\OrderInterface` | `string $field { get; }`, `Direction $direction { get; }`. |
-| `Waffle\Commons\Contracts\Data\Enum\Operator: string` | `Equal '='` … `Like 'LIKE'` (nine cases); `isSetOperator(): bool`. **Relocated in Beta-3** from `Waffle\Commons\Data\Query\Operator` (⚠️ BC: update imports). |
-| `Waffle\Commons\Contracts\Data\Enum\Direction: string` | `Ascending 'ASC'`, `Descending 'DESC'`. **Relocated in Beta-3** from `Waffle\Commons\Data\Query\Direction` (⚠️ BC). |
+| `Waffle\Commons\Contracts\Data\Enum\Operator: string` | `Equal '='` … `Like 'LIKE'` (nine cases); `isSetOperator(): bool`. |
+| `Waffle\Commons\Contracts\Data\Enum\Direction: string` | `Ascending 'ASC'`, `Descending 'DESC'`. |
 
 See [data.md](data.md) for the concrete implementations.
 
@@ -260,7 +260,7 @@ Extends `Psr\EventDispatcher\EventDispatcherInterface`.
 
 `dispatch()` carries `#[\Override]` and the PSR-14 rules: listeners are called in order, the same event is returned, a stoppable event is checked before each listener, and a listener's exception propagates.
 
-`Waffle\Commons\Contracts\EventDispatcher\ListenerProviderInterface` was removed in `0.1.0-beta8`: a listener provider implements PSR-14's `Psr\EventDispatcher\ListenerProviderInterface`.
+A listener provider implements PSR-14's `Psr\EventDispatcher\ListenerProviderInterface`: contracts has none of its own since `0.1.0-beta8`.
 
 ### `Waffle\Commons\Contracts\EventDispatcher\EventListenerInterface`
 
@@ -308,7 +308,7 @@ Builds a PSR-7 `ServerRequestInterface` from the ambient SAPI/superglobals. `Waf
 
 ### `Waffle\Commons\Contracts\Http\ServerRequestFactoryInterface`
 
-**Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`.** An empty extension of PSR-17's factory that nothing types against. Type against `\Psr\Http\Message\ServerRequestFactoryInterface` (`createServerRequest(string $method, $uri)`) instead; it stays distinct from the from-globals `GlobalsFactoryInterface` above.
+**Deprecated since `0.1.0-beta8`, removed in `1.0.0-RC1`.** An empty extension of PSR-17's factory that nothing types against. Type against `\Psr\Http\Message\ServerRequestFactoryInterface` instead; it stays distinct from the from-globals `GlobalsFactoryInterface` above.
 
 ### `Waffle\Commons\Contracts\Http\ClientIpResolverInterface`
 
@@ -755,6 +755,14 @@ public function resolve(
 
 `$controller` is the resolved instance, never a class-string. The dispatcher spreads the result into the call, so the list is positional: one entry per parameter of the action, in declaration order, default values included. No `mixed` since `0.1.0-beta8`.
 
+### `Waffle\Commons\Contracts\Handler\ResponseFactoryAwareInterface`
+
+```php
+public function setResponseFactory(ResponseFactoryInterface $responseFactory): void;
+```
+
+A controller that implements it receives the PSR-17 response factory before its action runs: the dispatcher tests the interface, never the method's name. `AbstractController` implements it, which is what `jsonResponse()` builds on.
+
 ### `Waffle\Commons\Contracts\Handler\ResponseConverterInterface`
 
 Converts what a controller action returned into a PSR-7 `ResponseInterface`.
@@ -856,6 +864,17 @@ public function run(string $scriptPath, string $workingDirectory, array $argumen
 
 ## Service
 
+### `Waffle\Commons\Contracts\Service\ReflectionServiceInterface`
+
+```php
+public function hasAttribute(string $className, string $attributeName): bool;
+public function getMethodParameters(string|object $target, string $method): array;
+public function getConstructorParameters(string $className): ?array;
+public function newInstance(string $className, array $namedArgs = []): object;
+```
+
+The framework's one access to the reflection of controllers and DTOs. An implementation is stateless and has no side effect beyond the constructor `newInstance()` is asked to run.
+
 ### `Waffle\Commons\Contracts\Service\ResettableInterface`
 
 ```php
@@ -917,6 +936,8 @@ The contracts package declares interfaces (never concrete exceptions). Implement
 - `Waffle\Commons\Contracts\Routing\Exception\MethodNotAllowedExceptionInterface` — and the concrete `MethodNotAllowedException` thrown on 405 Method Not Allowed errors, exposing `getAllowedMethods()`.
 - `Waffle\Commons\Contracts\Cache\Exception\CacheExceptionInterface` and friends.
 - `Waffle\Commons\Contracts\Security\Exception\SecurityExceptionInterface` and friends.
+- `Waffle\Commons\Contracts\Security\Csrf\Exception\CsrfExceptionInterface` — extends `SecurityExceptionInterface`, so a CSRF refusal is a `403` like the others. Its two children tell a dropped token from a forged one: `MissingCsrfTokenExceptionInterface` and `InvalidCsrfTokenExceptionInterface`.
+- `Waffle\Commons\Contracts\HttpClient\Exception\HttpClientExceptionInterface` — any failure of the HTTP client, also a PSR-18 `ClientExceptionInterface`; `RequestExceptionInterface`, `NetworkExceptionInterface` and `CircuitOpenExceptionInterface` extend it.
 - `Waffle\Commons\Contracts\Config\Exception\InvalidConfigurationExceptionInterface`.
 - `Waffle\Commons\Contracts\Console\Exception\ConsoleExceptionInterface` (parent of `CommandNotFoundExceptionInterface`, `InvalidArgumentExceptionInterface`).
 

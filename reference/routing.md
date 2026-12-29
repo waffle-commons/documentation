@@ -133,7 +133,7 @@ final readonly class MatchedRoute
 
 ## Path placeholders & PCRE compilation
 
-`Router::compilePattern()` (memoised once per worker) compiles each route path into a PCRE with named capture groups. Three placeholder forms are supported:
+The router compiles each route path once per worker into a PCRE with named capture groups. Three placeholder forms are supported:
 
 | Placeholder | Compiles to | Matches |
 | :--- | :--- | :--- |

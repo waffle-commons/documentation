@@ -1,8 +1,8 @@
-# Tutorial: First Steps with Async Work and Telemetry (`0.1.0-beta6`)
+# Tutorial: First Steps with Async Work and Telemetry (`0.1.0-beta8`)
 
 In this lesson you will take work **off the user-perceived latency path** with Waffle's finish-request deferral (`waffle-commons/async`), then make the resident worker **observable**: you will scrape the Prometheus `/waffle-metrics` endpoint, watch its counters grow, and read the memory gauges that prove the worker stays flat between requests.
 
-**You will need:** a running skeleton project with the Redis service wired — steps 1–3 of [Your First Secured CRUD Endpoint](first-secured-crud-endpoint.md) get you there (the database is not needed for this lesson). Expect 30–45 minutes.
+**You will need:** a running skeleton project — steps 1 and 2 of [Your First Secured CRUD Endpoint](first-secured-crud-endpoint.md) get you there. This lesson writes nothing to the database.
 
 ## 1. The problem, felt first
 
@@ -103,13 +103,13 @@ Time the request:
 curl -sk -w '\ntime_total: %{time_total}s\n' https://localhost/reports/run
 ```
 
-**Expected result:** the response arrives in a few *milliseconds* —
+**Expected result:** the response arrives long before the second is over —
 
 ```json
 {"deferred":true,"pending":1}
 ```
 
-— even though the task sleeps for a full second. Roughly one second **later**, the `[report] built after the response was sent: daily-…` line appears in your log terminal. That is the whole feature in one observation: the client got its answer, *then* the worker did the deferred work in its own `Fiber`, and only afterwards accepted its next request.
+— and `time_total` shows a fraction of a second, even though the task sleeps for a full one (the first call takes longer: the development image compiles the new classes). Roughly one second **later**, the `[report] built after the response was sent: daily-…` line appears in your log terminal. That is the whole feature in one observation: the client got its answer, *then* the worker did the deferred work in its own `Fiber`, and only afterwards accepted its next request.
 
 Three rules keep this honest:
 
@@ -125,7 +125,7 @@ The skeleton also wires `waffle-commons/telemetry`: an SDK-free Prometheus endpo
 curl -sk https://localhost/waffle-metrics
 ```
 
-**Expected result: no metrics.** You get the answer of the skeleton's catch-all route, `{"gateway":"Waffle","intercepted_path":"/waffle-metrics",…}`, exactly as for a path nobody declared: ask for `https://localhost/nothing-here` and compare. The endpoint is **fail-closed**: a scrape is served only with the configured bearer token or from an exact address listed in `waffle.telemetry.metrics.allowed_ips`; any other request goes on to the application, so an unauthorized caller cannot even tell the endpoint exists. The skeleton configures neither, so out of the box nobody can scrape, not even from inside the container.
+**Expected result: no metrics.** You get the answer of the skeleton's catch-all route, `{"gateway":"Waffle","intercepted_path":"/waffle-metrics",…}`, exactly as for a path nobody declared: ask for `https://localhost/nothing-here` and compare. The endpoint is **fail-closed**: a scrape is served only with the configured bearer token or from an exact address listed in `waffle.telemetry.metrics.allowed_ips`; any other request goes on to the application, so an unauthorized caller cannot even tell the endpoint exists. A wrong bearer token gets what it gets on any other path: the application's own `401`. The skeleton configures neither, so out of the box nobody can scrape, not even from inside the container.
 
 Give yourself a token. Generate one:
 
@@ -191,7 +191,7 @@ It only helps a scraper that reaches the worker directly. A request carrying a p
 
 ## What you built
 
-- A `DeferredTaskInterface` task and a handler that defers it — response in milliseconds, work done after the flush, verified in the logs.
+- A `DeferredTaskInterface` task and a handler that defers it — the response first, the work after the flush, verified in the logs.
 - A working Prometheus scrape of `/waffle-metrics`, which looks like any unknown path from outside.
 - A first operator's reading of the memory and GC gauges — and the observed `ΔM = 0` flat-memory behaviour of a resident worker.
 

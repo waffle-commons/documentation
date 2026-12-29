@@ -1,30 +1,52 @@
-# Quick Start Guide (`0.1.0-beta6`)
+# Quick Start Guide (`0.1.0-beta8`)
 
-Welcome to the Waffle Framework. This guide walks you through scaffolding a new project from the `waffle-commons/skeleton` template, writing your first controller, and understanding how the Kernel + Runtime fit together.
+Welcome to the Waffle Framework. In this lesson you create a project from the `waffle-commons/skeleton` template, write
+a controller, validate its input, then see how the kernel and the runtime fit together.
 
 ## Prerequisites
 
-- **PHP 8.5.14+** (strictly enforced — Property Hooks, Asymmetric Visibility, typed constants).
-- **Composer** 2.x.
-- **Docker** with Docker Compose (the skeleton ships with a FrankenPHP-based `docker-compose.yml`).
-- **`ext-yaml`** (the native PECL YAML extension — the `waffle-dev` Docker image ships with it).
+- **Docker** with Docker Compose. The application, its Redis and its PostgreSQL run in containers.
+- To create the project on your own machine: **PHP 8.5.14+** with the `redis` and `yaml` extensions, and **Composer 2**.
+  Without them, the script of step 1 does the same with Docker alone.
 
 ## 1. Create the project
 
 ```bash
-composer create-project waffle-commons/skeleton:0.1.0-beta6 my-app
+composer create-project waffle-commons/skeleton:0.1.0-beta8 my-app
 cd my-app
 docker compose up -d
 ```
 
 Name the version: until `1.0.0` every Waffle release is a beta, and Composer offers only stable releases unless you
-name one. This guide was written for `0.1.0-beta6`.
+name one.
 
-The default skeleton serves on `https://localhost/` (FrankenPHP terminates TLS with a self-signed cert).
+**No PHP or Composer on your machine?** Download the skeleton's script, read it, then run it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/waffle-commons/skeleton/0.1.0-beta8/create-project.sh
+less create-project.sh
+bash create-project.sh my-app
+cd my-app
+docker compose up -d
+```
+
+The first start builds the development image, which takes several minutes. The next ones take seconds. The installation
+also wrote a `.env` with secrets of its own, so there is nothing to configure.
+
+Check that the application answers (`-k` accepts the self-signed certificate that FrankenPHP creates for `localhost`):
+
+```bash
+curl -k https://localhost/
+# → {"message":"Hello from Waffle!"}
+```
+
+If one of the ports 80, 443, 6379 or 5432 is already taken on your machine, choose another in `.env` (`HTTP_PORT`,
+`HTTPS_PORT`, `HTTP3_PORT`, `REDIS_PUBLISHED_PORT`, `DB_PUBLISHED_PORT`): the project's `README.md` explains how.
 
 ## 2. Write your first controller
 
-Create `src/Controller/HelloController.php`:
+The skeleton already ships demonstration controllers, `HelloController` among them. Yours is a new one. Create
+`src/Controller/GreetingController.php`:
 
 ```php
 <?php
@@ -34,35 +56,36 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\ServerRequestInterface;
 use Waffle\Commons\Contracts\Routing\Attribute\Route;
 use Waffle\Commons\Contracts\Security\Attribute\PublicAccess;
 use Waffle\Core\BaseController;
 
-// The class carries #[Route] too (a path prefix and a name prefix): without it,
-// discovery skips the controller and none of its routes exists.
-#[Route(path: '/', name: 'app')]
-final class HelloController extends BaseController
+// The class carries #[Route] too: its path and its name prefix those of the methods.
+// Without it, the application refuses to start and names the class.
+#[Route(path: '/greetings', name: 'greetings_')]
+final class GreetingController extends BaseController
 {
-    // Authorization is FAIL-CLOSED: an action carrying no #[Voter] is denied
-    // with a 403 unless it opts out explicitly. Every example below therefore
-    // marks its demo routes #[PublicAccess]; a real endpoint uses a #[Voter]
-    // instead (see the how-to on securing a controller).
-    #[Route(path: '/hello/{name}', name: 'hello')]
+    // Authorization is FAIL-CLOSED: an action that carries no #[Voter] is denied
+    // with a 403, unless it opts out with #[PublicAccess], as this demo does.
+    #[Route(path: '/{name}', name: 'show')]
     #[PublicAccess]
-    public function index(string $name): ResponseInterface
+    public function show(string $name): ResponseInterface
     {
         return $this->jsonResponse(data: ['message' => "Hello $name"]);
     }
 }
 ```
 
+`{name}` in the path goes to the parameter of the same name, converted to the type the method declares.
 `BaseController::jsonResponse()` returns a PSR-7 `ResponseInterface` with `Content-Type: application/json`.
 
 ## 3. Hit the endpoint
 
+The development stack watches `src/`, `config/` and `.env`, and restarts its PHP workers when a file changes. Within a
+few seconds the new route answers:
+
 ```bash
-curl -k https://localhost/hello/Waffle
+curl -k https://localhost/greetings/Waffle
 ```
 
 Expected output:
@@ -71,11 +94,16 @@ Expected output:
 {"message":"Hello Waffle"}
 ```
 
+If nothing answers, a file probably holds an error: `docker compose logs --tail 20 php` shows it, and the workers come
+back once the file is corrected.
+
 ## 4. Validate input with a DTO (PHP 8.5 Property Hooks)
 
-Waffle ships **no validation package**. Input validation is *domain logic that belongs to the value itself*, expressed with PHP 8.5 **Property Hooks**. When a controller parameter is type-hinted with a class marked `#[Dto]`, the `ControllerArgumentResolver` decodes the JSON request body, maps its keys to the constructor parameters by name, and instantiates the object — the hook does the validating.
+Waffle ships **no validation package**. A rule about a value belongs to the value, and PHP 8.5 **Property Hooks** say it
+there. When a controller parameter is typed with a class marked `#[Dto]`, the framework decodes the JSON request body,
+matches its keys to the constructor's parameters by name, and builds the object. The hook does the validating.
 
-Create `src/Dto/HelloInput.php`:
+Create `src/Dto/GreetingInput.php`:
 
 ```php
 <?php
@@ -88,7 +116,7 @@ use Waffle\Commons\Contracts\Attribute\Dto;
 use Waffle\Commons\Utils\Exception\ValidationException;
 
 #[Dto]
-final class HelloInput
+final class GreetingInput
 {
     public function __construct(
         // `private(set)` makes the value read-only to callers (the DTO is
@@ -97,7 +125,7 @@ final class HelloInput
         // asymmetric visibility is the idiomatic way to get both.
         public private(set) string $name {
             set(string $value) {
-                $clean = trim($value);
+                $clean = mb_trim($value);
 
                 if ($clean === '' || preg_match('/^\p{L}+$/u', $clean) !== 1) {
                     // ValidationException implements the
@@ -116,34 +144,36 @@ final class HelloInput
 }
 ```
 
-Type-hint it in a controller action — hydration and validation happen *before* your code runs:
+Then add an action to `GreetingController`, with its two imports. The object is built and validated *before* your code
+runs:
 
 ```php
-// `methods: ['POST']` is required — the default is GET/HEAD/OPTIONS, and DTO
-// hydration needs a request body, so the curl below would answer 405 without it.
-// `#[PublicAccess]` is required too: authorization is fail-closed, so an action
-// with no #[Voter] is denied 403 before it runs.
-#[Route(path: '/greet', methods: ['POST'], name: 'greet')]
-#[PublicAccess]
-public function greet(HelloInput $input): ResponseInterface
-{
-    return $this->jsonResponse(data: ['message' => "Hello {$input->name}!"]);
-}
+use App\Dto\GreetingInput;
+use Waffle\Commons\Contracts\Routing\Constant as Routing;
+
+    // `methods` is required: a route answers GET, HEAD and OPTIONS by default,
+    // and a DTO needs a request body.
+    #[Route(path: '', methods: [Routing::METHOD_POST], name: 'create')]
+    #[PublicAccess]
+    public function create(GreetingInput $input): ResponseInterface
+    {
+        return $this->jsonResponse(data: ['message' => "Hello {$input->name}!"], status: 201);
+    }
 ```
 
 A valid body passes straight through:
 
 ```bash
-curl -k -X POST https://localhost/greet \
+curl -k -X POST https://localhost/greetings \
   -H 'Content-Type: application/json' \
   -d '{"name":"Ada"}'
-# → 200 {"message":"Hello Ada!"}
+# → 201 {"message":"Hello Ada!"}
 ```
 
-An invalid one never reaches your action — the hook throws, and the `ErrorHandlerMiddleware` renders an RFC 7807 `422`:
+An invalid one never reaches your action. The hook throws, and the `ErrorHandlerMiddleware` renders an RFC 7807 `422`:
 
 ```bash
-curl -k -X POST https://localhost/greet \
+curl -k -X POST https://localhost/greetings \
   -H 'Content-Type: application/json' \
   -d '{"name":"Ada123"}'
 ```
@@ -154,207 +184,136 @@ curl -k -X POST https://localhost/greet \
   "title":    "Unprocessable Content",
   "status":   422,
   "detail":   "Field \"name\" must be a non-empty, alphabetic string.",
-  "instance": "/greet"
+  "instance": "/greetings",
+  "field":    "name"
 }
 ```
 
-A plain `\InvalidArgumentException` thrown from a hook is automatically unified to a `422`; throw a `Waffle\Commons\Utils\Exception\ValidationException` instead when you want the `field` key populated in the payload. See [How-To: Error Handling](../how-to/error-handling.md) for the complete mapping.
+The development stack runs in debug mode, so its answer also carries `trace`, `file` and `line`. Production never sends
+them: there, the application refuses to start with debug on.
+
+A body without `name`, or with a number in it, gets a `422` as well, and your hook does not even run. A plain
+`\InvalidArgumentException` thrown from a hook becomes a `422` too, but the client reads a neutral "The payload is
+invalid." and no `field`: throw a `ValidationException` when you want your own message and the field's name in the
+answer. See [How-To: Error Handling](../how-to/error-handling.md) for the complete mapping.
 
 ### Reusable checks with `Assert`
 
-The hook above hand-rolls its validation — perfect when the rule is bespoke. For the common cases (e-mail, length, numeric range, IP…), `waffle-commons/utils` ships a stateless `Assert` helper that **validates *and* returns the cleansed value**, so a field collapses to a single line. It doesn't replace the property-hook philosophy; it just makes it DRY:
+The hook above writes its rule by hand, which is right when the rule is yours. For the common ones (e-mail, length,
+numeric range, IP…), `waffle-commons/utils` ships a stateless `Assert` helper that **validates *and* returns the
+cleansed value**, so a field fits on one line. The skeleton's `src/Dto/RegistrationInput.php` uses it:
 
 ```php
 use Waffle\Commons\Utils\Assert;
 
-#[Dto]
-final class RegistrationInput
-{
-    // validated, then stored trimmed + lower-cased — in one line
+    // validated, then stored trimmed and lower-cased, in one line
     public private(set) string $email {
         set => Assert::email($value);
     }
-
-    public private(set) int $age {
-        set => Assert::range($value, 18, 130);
-    }
-
-    // …
-}
 ```
 
-`Assert` throws a `ValidationException` that implements the same `ValidationExceptionInterface` (so it still renders as a `422`). See [How-To: Validate & Cleanse Input](../how-to/validate-input.md) and the [Utils Reference](../reference/utils.md#assert--input-validation--cleansing).
+A refused value is a `422` here too. See [How-To: Validate & Cleanse Input](../how-to/validate-input.md) and the
+[Utils Reference](../reference/utils.md#assert--input-validation--cleansing).
 
-## 5. The Kernel — assembled in your `AppKernelFactory`
+## 5. The kernel, assembled in your `AppKernelFactory`
 
-The skeleton's `src/Factory/AppKernelFactory.php` wires every component the kernel needs. Since **ARCH-03** every required collaborator is a mandatory constructor parameter, so a half-built kernel is unrepresentable — the older nullable-fields + `set*()` + `validateState()` machinery is gone:
+`src/Factory/AppKernelFactory.php` belongs to your application. Its `create()` method builds every component, by hand and
+in the open, and ends with the kernel:
+
+```php
+$kernel = new Kernel(
+    config: $config,
+    container: $secureContainer,
+    security: $security,
+    middlewareStack: $stack,
+    logger: $kernelLogger,
+);
+$kernel->setEventDispatcher($eventDispatcher);
+```
+
+Every collaborator the kernel cannot work without is a constructor parameter, so a half-built kernel cannot exist. The
+event dispatcher is the one optional part: without it, the lifecycle events are simply not sent. The kernel boots on the
+first request it handles, so the factory never has to call `boot()`.
+
+Read the method once from top to bottom: the container, the configuration, the cache and the database pool, the
+authentication bridge, the security component, the middleware stack, the events, then the router. The order of the stack
+is the part to know. A request crosses it from top to bottom, and its response comes back up:
+
+| Middleware | What it does there |
+|---|---|
+| `SecureHeadersMiddleware` | Outermost, so that error responses carry the security headers too |
+| `ErrorHandlerMiddleware` | Turns whatever is thrown further in into an RFC 7807 response |
+| `MetricsMiddleware` | Answers `/waffle-metrics` to who may read it |
+| `ProbeMiddleware` | Answers `/healthz` and `/readyz`, behind a rate limiter of its own |
+| `TracingMiddleware` | Opens the request's span and counts the request |
+| `ErrorHandlerMiddleware`, again | The same object, so that the tracing counts the status the client receives |
+| `TrustedHostMiddleware` | Refuses an unknown `Host` with a `400` |
+| `CorsMiddleware` | Answers preflight requests; no other origin is allowed until you list it |
+| `AnonymousSessionMiddleware` | Issues the `WAFFLE_SID` cookie that CSRF tokens are bound to |
+| `RefusedCredentialsMiddleware` | Stops an address that presents too many refused credentials |
+| `AuthenticationMiddleware` | Checks the credentials a request presents (JWT, gateway assertion…) |
+| `RateLimitMiddleware` | Counts requests by subject, or by client address |
+| `CoreRoutingMiddleware` | Finds the route, or answers `404`, `405` and `OPTIONS` |
+| `CsrfMiddleware` | Checks the token of an action marked `#[RequiresCsrfToken]` |
+| `SecurityMiddleware` | Applies `#[Voter]` and `#[PublicAccess]`; an action with neither is refused |
+| `TransactionIsolationMiddleware` | Wraps a write request in one database transaction |
+
+Your action runs after the last one. In debug mode the stack also holds the profiler's headers and the API
+documentation page, `/_docs`. The [security reference](../reference/security.md) gives the reasons for this order.
+
+## 6. The runtime, `public/index.php`
+
+The front controller reads the environment, asks the factory for the kernel, and hands it to the runtime:
+
+```php
+$kernel = AppKernelFactory::create(env: $env, debug: $debug);
+
+$globals = new GlobalsFactory(uploadBaseDir: $root . '/var/uploads');
+$runtime = new WaffleRuntime($globals, new ResponseEmitter(), LoggerFactory::create(LogChannel::CORE));
+$runtime->loop(kernel: $kernel, maxRequests: $maxRequests);
+```
+
+`WaffleRuntime` knows only interfaces. Its public API is:
 
 ```php
 public function __construct(
-    public protected(set) ConfigInterface $config,
-    public protected(set) ContainerInterface $container,
-    protected SecurityInterface $security,
-    protected(set) MiddlewareStackInterface $middlewareStack,
-    protected LoggerInterface $logger = new NullLogger(),
-) {}
-```
-
-The event dispatcher is the ONE optional collaborator, so it stays a boot-time setter — that keeps the required-collaborator constructor within the five-parameter bound, and a missing dispatcher never leaves the kernel half-built (the lifecycle hooks simply no-op):
-
-```php
-public function setEventDispatcher(EventDispatcherInterface $dispatcher): void;
-```
-
-Sketch of a factory (Beta-2 wiring — CSRF subsystem inherited from Beta-1; the `OPTIONS` preflight auto-answer is enabled by passing the PSR-17 response factory to `CoreRoutingMiddleware`):
-
-```php
-use Psr\Log\LoggerInterface;
-use Waffle\Kernel;
-use Waffle\Commons\Auth\SecurityContext;
-use Waffle\Commons\Config\Config;
-use Waffle\Commons\Container\Container;
-use Waffle\Commons\Contracts\Config\ConfigInterface;
-use Waffle\Commons\Contracts\Security\Csrf\Constant as CsrfConstant;
-use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenManagerInterface;
-use Waffle\Commons\EventDispatcher\Dispatcher\EventDispatcher;
-use Waffle\Commons\EventDispatcher\Provider\ListenerProvider;
-use Waffle\Commons\ErrorHandler\Middleware\ErrorHandlerMiddleware;
-use Waffle\Commons\ErrorHandler\Renderer\JsonErrorRenderer;
-use Waffle\Commons\Http\Factory\ResponseFactory;
-use Waffle\Commons\Log\StreamLogger;
-use Waffle\Commons\Pipeline\MiddlewareStack;
-use Waffle\Commons\Pipeline\CoreRoutingMiddleware;
-use Waffle\Commons\Pipeline\Middleware\SecureHeadersMiddleware;
-use Waffle\Commons\Pipeline\Middleware\TrustedHostMiddleware;
-use Waffle\Commons\Security\Container\SecureContainer;
-use Waffle\Commons\Security\Csrf\CsrfTokenManager;
-use Waffle\Commons\Security\Middleware\AnonymousSessionMiddleware;
-use Waffle\Commons\Security\Middleware\CsrfMiddleware;
-use Waffle\Commons\Security\Middleware\SecurityMiddleware;
-use Waffle\Commons\Security\Security;
-
-final class AppKernelFactory
-{
-    public static function create(string $env = 'prod', bool $debug = false): Kernel
-    {
-        $config = new Config(APP_ROOT . '/config', $env);
-        $logger = new StreamLogger(streamPath: 'php://stderr');
-
-        // SEC-01: CSRF signing secret. Config wins over env; in prod a missing
-        // or short value MUST abort boot. See AppKernelFactory::resolveCsrfSecret()
-        // in the skeleton for the canonical resolver.
-        $csrfSecret = $config->getString('waffle.security.csrf.secret')
-            ?? (getenv(CsrfConstant::SECRET_ENV_KEY) ?: null);
-        $csrfTokenManager = new CsrfTokenManager(secret: $csrfSecret);
-
-        $container = new Container([
-            ConfigInterface::class => $config,
-            LoggerInterface::class => $logger,
-            CsrfTokenManagerInterface::class => $csrfTokenManager,
-        ]);
-
-        // The container SecurityMiddleware checks each controller action through (#[Voter], #[PublicAccess]).
-        $security = new Security($config);
-        $secureContainer = new SecureContainer($container, $security, new SecurityContext());
-
-        $responseFactory = new ResponseFactory();
-        $renderer = new JsonErrorRenderer($responseFactory, debug: $debug);
-        $router   = /* build via RouteDiscoverer over waffle.paths.controllers */;
-
-        // Canonical order (unchanged since Beta-1):
-        // ErrorHandler → TrustedHost → AnonymousSession → Routing → Csrf →
-        // Security → SecureHeaders → Dispatcher.
-        // Beta-2: CoreRoutingMiddleware receives the PSR-17 $responseFactory, so an
-        // OPTIONS request to a known path is auto-answered with `204 No Content` +
-        // an `Allow` header instead of dispatching a controller.
-        $stack = (new MiddlewareStack())
-            ->add(new ErrorHandlerMiddleware($renderer, $logger))
-            // An empty list would disable the Host check, so it refuses the boot; allowEmpty
-            // accepts one, in dev and test only.
-            ->add(new TrustedHostMiddleware(
-                $config->getArray('waffle.trusted_hosts', []) ?? [],
-                allowEmpty: in_array($env, ['dev', 'test'], true),
-            ))
-            ->add(new AnonymousSessionMiddleware())
-            ->add(new CoreRoutingMiddleware($router, $responseFactory))
-            ->add(new CsrfMiddleware($csrfTokenManager))
-            ->add(new SecurityMiddleware($secureContainer, $logger))
-            ->add(new SecureHeadersMiddleware());
-
-        $kernel = new Kernel(
-            config: $config,
-            container: $secureContainer,
-            security: $security,
-            middlewareStack: $stack,
-            logger: $logger,
-        );
-        $kernel->setEventDispatcher(new EventDispatcher(new ListenerProvider()));
-
-        return $kernel;
-    }
-}
-```
-
-`AnonymousSessionMiddleware` issues the `WAFFLE_SID` cookie that `CsrfMiddleware` binds tokens to — both pieces must be present in the stack for CSRF protection to work. See [How-To: Secure a Controller](../how-to/secure-a-controller.md) and the [CSRF explanation](../explanation/security-csrf-double-submit.md) for the design rationale.
-
-The kernel boots lazily — the very first `handle()` call calls `boot()->configure()` if not already booted, so the factory does not need to call these explicitly.
-
-## 6. The Runtime — `public/index.php`
-
-The runtime is `Waffle\Commons\Runtime\WaffleRuntime`. Its public API is:
-
-```php
-public function __construct(
-    GlobalsFactoryInterface $globalsFactory,   // required — wired by the app
-    ResponseEmitterInterface $emitter,         // required — wired by the app
+    GlobalsFactoryInterface $globalsFactory,
+    ResponseEmitterInterface $emitter,
+    ?LoggerInterface $logger = null,
 );
 
 public function loop(KernelInterface $kernel, int $maxRequests = 500): void;
 ```
 
-A complete `public/index.php`:
+Give it a logger: outside the error handler, it is the only trace of a failure.
 
-```php
-<?php
-declare(strict_types=1);
+Under FrankenPHP's worker mode the application stays in memory, and `loop()`:
 
-use Waffle\Commons\Http\Emitter\ResponseEmitter;
-use Waffle\Commons\Http\Factory\GlobalsFactory;
-use Waffle\Commons\Log\Channel\LogChannel;
-use Waffle\Commons\Runtime\WaffleRuntime;
-use App\Factory\AppKernelFactory;
-use App\Factory\LoggerFactory;
+1. Boots the kernel once, when the worker starts.
+2. For each request, builds a fresh PSR-7 request, calls `$kernel->handle()`, sends the response, then runs the work
+   deferred until after it (`$kernel->terminate()`).
+3. Calls `$kernel->reset()` after **every** request, even a failed one. That is what keeps one visitor's data out of the
+   next visitor's request, and it is why a service that holds request state implements `ResettableInterface`.
+4. Collects cyclic garbage every 50 requests.
+5. Stops after `$maxRequests` requests, and FrankenPHP starts a fresh worker. `public/index.php` reads the number from
+   the `MAX_REQUESTS` environment variable (500 by default).
 
-require __DIR__ . '/../vendor/autoload.php';
-
-define('APP_ROOT', dirname(__DIR__));
-
-$kernel = AppKernelFactory::create(
-    env: getenv('APP_ENV') ?: 'prod',
-    debug: getenv('APP_DEBUG') === 'true',
-);
-
-// The app wires the concrete http factory + emitter into the agnostic runtime, and its logger: the
-// only trace of a failure outside the error handler.
-$runtime = new WaffleRuntime(new GlobalsFactory(), new ResponseEmitter(), LoggerFactory::create(LogChannel::CORE));
-$runtime->loop($kernel, maxRequests: 500);
-```
-
-Under FrankenPHP worker mode, `loop()`:
-
-1. Calls `$kernel->boot()->configure()` once.
-2. Repeatedly calls `frankenphp_handle_request($handler)` where `$handler` rebuilds the PSR-7 request from superglobals, calls `$kernel->handle()`, and emits the response.
-3. Runs `gc_collect_cycles()` every 50 requests.
-4. Calls `$kernel->reset()` when the loop exits.
-
-Under classic PHP SAPI (when `frankenphp_handle_request` doesn't exist), the handler runs once and exits.
+A malformed request is answered with a `400`, and an exception that escapes the kernel with a `500`, both without detail
+and both logged. Outside worker mode the same loop serves one request, then returns.
 
 ## 7. What's next
 
-- Continue the tutorial track: [Your First Secured CRUD Endpoint](first-secured-crud-endpoint.md) (fail-closed ABAC, CSRF, a pooled transactional write), then [First Steps with Async Work and Telemetry](first-async-and-telemetry.md).
-- Validate input natively: §4 above shows `#[Dto]` + Property Hooks; [How-To: Error Handling](../how-to/error-handling.md) covers how a hook rejection becomes an RFC 7807 `422`.
-- Route a gateway catch-all: [How-To: Routing](../how-to/routing.md) documents the `priority` parameter and `{path:.*}` multi-segment matching used by the edge-gateway pattern.
-- Tighten security: see [How-To: Secure a Controller](../how-to/secure-a-controller.md).
-- Hook into the lifecycle: see [How-To: Events](../how-to/events.md) for `RequestReceivedEvent`, `ResponseGeneratedEvent`, `TerminateEvent`.
+- Continue the lessons: [Your First Secured CRUD Endpoint](first-secured-crud-endpoint.md) (fail-closed access control,
+  CSRF, a pooled transactional write), then
+  [First Steps with Async Work and Telemetry](first-async-and-telemetry.md).
+- Protect an action: [How-To: Secure a Controller](../how-to/secure-a-controller.md), and the
+  [explanation of the CSRF tokens](../explanation/security-csrf-double-submit.md).
+- Route a catch-all: [How-To: Routing](../how-to/routing.md) documents the `priority` parameter and the multi-segment
+  `{path:.*}` that the edge-gateway pattern uses.
+- Hook into the lifecycle: [How-To: Events](../how-to/events.md) for `RequestReceivedEvent`, `ResponseGeneratedEvent`
+  and `TerminateEvent`.
+- Before you deploy: the project's `README.md` describes the production image and the two secrets it asks for.
 
-You now have a working Beta-2 Waffle application with full PSR-7/15/17 plumbing, RFC 7231 method handling (typed `405` + deterministic `Allow` header + `OPTIONS` preflight), Mago Zero-Debt under `composer mago`, fail-closed ABAC, stateless HMAC CSRF, and worker-mode safe runtime.
+---
+
+> *Verified for Waffle Framework 0.1.0-beta8 running on PHP 8.5.14+.*

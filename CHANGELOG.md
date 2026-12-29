@@ -19,8 +19,29 @@ Released in lockstep with the Waffle Commons umbrella tag.
   rule, the bounded settings, the container lock and the DIAG-02 compliance scan. Then come the behaviour that
   changed, what the beta8 skeleton adds to an application's own code, the deprecations to replace, and the move to
   `1.0.0-RC1` and `1.0.0`. The README links it.
+- `reference/index.md` is now the map of the documentation: one row per component, with its tutorials, how-to guides,
+  reference pages and explanations. The umbrella's `wfl docs:coverage` checks that map, and that every public type is
+  named in a reference page, that every name, constructor argument and signature on a page exists in the code with the
+  same types and defaults, and that every link leads somewhere.
 
 ### Changed
+- What `wfl docs:coverage` found on its first run is corrected:
+  - 59 public types had no mention in a reference page: among them auth's exceptions and login states
+    (`reference/auth.md`), the ten makers (`reference/console.md`), the CSRF and HTTP-client exception interfaces
+    (`reference/contracts.md`), and `AtomicFile`, `PhpLint` and `KeyMaterial`'s neighbours (`reference/utils.md`).
+  - Signatures that had moved: `$peerIp` in the auth bridge, `$maxTimeMs` in the MongoDB driver, `$maxSeries` in
+    `ApcuMetricStore`, whose writes `reference/telemetry.md` still called non-atomic, and the last argument of every
+    `Assert` method.
+  - `reference/routing.md`, `how-to/routing.md`, `reference/contracts.md` and `reference/data.md` named types and
+    members that no longer exist.
+  - `reference/security.md` says what each of the ten security levels checks. The index said that every enum lives in
+    an `Enum` namespace and that there are nine makers: such a namespace holds only enums, and the makers are ten.
+- The tutorials, followed on the beta8 tree: `tutorials/quick-start.md` and `tutorials/first-async-and-telemetry.md`
+  from end to end, `tutorials/first-secured-crud-endpoint.md` except its two database steps, whose footer keeps its
+  older version until they are. The commands, the code and the answers are those of today, a refused token's 401
+  included, and no page promises a duration.
+- `reference/data.md` and `how-to/upgrade-to-1.0.md`: how `SQLRepository::save()` writes a record that has an identity
+  on MySQL and MariaDB, and that a mapper's `toRow()` returns every column the table requires.
 - The changes of late December, each page checked against the source:
   - `reference/cache.md`, `reference/pipeline.md` and `reference/core.md`: the framework's own exceptions for a cache or
     a readiness probe that cannot be built, and for a controller that cannot run.

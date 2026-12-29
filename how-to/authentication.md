@@ -70,8 +70,8 @@ $bridge = new AuthenticationBridge($context, [
 ]);
 
 $stack->add(middleware: new AuthenticationMiddleware($bridge));
-// Canonical order: ErrorHandler → TrustedHost → AnonymousSession →
-// Authentication → Routing → Csrf → Security → SecureHeaders → Dispatcher.
+// Its place: … TrustedHost → Cors → AnonymousSession → Authentication → Routing → Csrf → Security → …
+// (every layer the template apps mount, in order: secure-a-controller.md, section 6).
 ```
 
 Rules (RFC-021 §3.2): the **first** authenticator whose `supports()` matches wins; invalid

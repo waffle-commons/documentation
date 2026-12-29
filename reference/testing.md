@@ -179,6 +179,8 @@ final class InMemoryLimiterStateStorage implements LimiterStateStorageInterface
 }
 ```
 
+- `ReplayClient::promise()` returns an `Http\SettledPromise`: the replayed answer is known at once, so the promise is
+  fulfilled or rejected from the start and its callbacks run as soon as they are registered.
 - `ReplayClient::addNetworkError()` queues a `SimulatedNetworkException`, a PSR-18 `NetworkExceptionInterface`, so a
   test can exercise retries, fallbacks and circuit breakers without a real outage. `pending()` counts the answers not
   used yet.

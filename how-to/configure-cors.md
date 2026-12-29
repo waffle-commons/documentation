@@ -81,7 +81,9 @@ This is why `CorsMiddleware` must sit **before routing**: it answers the pre-fli
 The skeleton's canonical middleware order already places CORS correctly — early, right after host validation and before anything that touches application state:
 
 ```
-ErrorHandler → TrustedHost → Cors → AnonymousSession → Authentication → Routing → Csrf → Security → SecureHeaders → Dispatcher
+SecureHeaders → ErrorHandler → … → TrustedHost → Cors → AnonymousSession → … → Authentication → … → Routing → Csrf → Security → … → Dispatcher
 ```
+
+The dots stand for the observability, rate-limiting and transaction layers; [Secure a Controller](secure-a-controller.md#6-how-the-layers-compose) lists them all.
 
 `CorsMiddleware` is stateless across requests (FrankenPHP worker rule) and holds no mutable state. See the [Security reference](../reference/security.md) and the [Secure a Controller](secure-a-controller.md) guide for how CORS composes with the ABAC and CSRF layers.

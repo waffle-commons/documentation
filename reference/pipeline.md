@@ -240,6 +240,7 @@ final readonly class ReadinessProbe
 
 - `Waffle\Commons\Pipeline\Exception\InvalidReadinessProbeException` is an `\InvalidArgumentException`
   implementing `WaffleExceptionInterface` (*since `0.1.0-beta8`*).
+- The report holds one `Health\CheckOutcome` per probe: `$name`, `$critical`, `$result` (the `HealthResult`), `$durationSeconds`, and `isUp(): bool`.
 - While the drain marker exists, `run()` reports not ready (`draining: true`) without running any probe
   (OPS-02): the pod's `preStop` hook creates the file before SIGTERM.
 - Otherwise every probe runs, timed here: `waffle_health_check_duration_seconds{check}` and
@@ -258,19 +259,21 @@ The probes shipped by components are `Data\Health\ConnectionPoolHealthCheck` (`d
 critical). Each takes a `critical` argument: the template apps register them all as not critical, so that
 `waffle.health.required` alone decides. The contract is in [contracts.md](contracts.md#health-checks-ops-01).
 
-## Conventional ordering (Beta-1)
+## Conventional ordering
 
 ```php
 $stack = (new MiddlewareStack())
-    ->add(new ErrorHandlerMiddleware($renderer, $logger))               // 1. outermost (catches everything)
-    ->add(new TrustedHostMiddleware($config->getArray('waffle.trusted_hosts', []) ?? []))
-    ->add(new AnonymousSessionMiddleware())                             // 3. issues WAFFLE_SID cookie + _anon_sid attr
-    ->add(new CoreRoutingMiddleware($router, $responseFactory))         // 4. resolves _classname / _method; auto-answers OPTIONS
-    ->add(new CsrfMiddleware($csrfTokenManager))                        // 5. validates #[RequiresCsrfToken] using _anon_sid
-    ->add(new SecurityMiddleware($secureContainer, $logger))            // 6. fail-closed ABAC analysis
+    ->add(new SecureHeadersMiddleware())                                // 1. outermost: error responses carry its headers too
+    ->add(new ErrorHandlerMiddleware($renderer, $logger))               // 2. catches everything below it
+    ->add(new TrustedHostMiddleware(                                    // 3. rejects an unknown Host
+        $config->getArray('waffle.trusted_hosts', []) ?? [],
+    ))
+    ->add(new AnonymousSessionMiddleware())                             // 4. issues WAFFLE_SID cookie + _anon_sid attr
+    ->add(new CoreRoutingMiddleware($router, $responseFactory))         // 5. resolves _classname / _method; auto-answers OPTIONS
+    ->add(new CsrfMiddleware($csrfTokenManager))                        // 6. validates #[RequiresCsrfToken] using _anon_sid
+    ->add(new SecurityMiddleware($secureContainer, $logger))            // 7. fail-closed ABAC analysis
                                                                         //    optional 3rd arg: a ClientIpResolverInterface that names the client
                                                                         //    behind trusted proxies in the denial log
-    ->add(new SecureHeadersMiddleware())                                // 7. innermost — adds defensive response headers
 ;
 
 $handler = $stack->createHandler($controllerDispatcher);
@@ -279,7 +282,6 @@ $response = $handler->handle($request);
 
 `AnonymousSessionMiddleware` must run before `CsrfMiddleware` — the CSRF HMAC binds to the SID it publishes. `CoreRoutingMiddleware` must run before `CsrfMiddleware` and `SecurityMiddleware` — both read the `_classname`/`_method` attributes it sets. After `createHandler()`, the stack is locked. The terminal `$controllerDispatcher` is invoked only if no middleware short-circuits with its own response.
 
-This is the minimal Beta-1 order. The template apps now mount more around it, with `SecureHeadersMiddleware` the
-outermost so the error handler's responses carry its headers too, and the metrics, probe-bucket and probe middleware
-ahead of `TrustedHostMiddleware`: see [the probe ordering](#wafflecommonspipelinemiddlewareprobemiddleware). They
-pass `allowEmpty: true` to `TrustedHostMiddleware` in `dev` and `test` only.
+This is the minimal order. The template apps mount more around it, the metrics, probe-bucket and probe middleware
+ahead of `TrustedHostMiddleware` among them: see [the probe ordering](#wafflecommonspipelinemiddlewareprobemiddleware).
+They pass `allowEmpty: true` to `TrustedHostMiddleware` in `dev` and `test` only.

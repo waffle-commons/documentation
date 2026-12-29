@@ -157,7 +157,9 @@ interface DtoNormalizerInterface
 ```
 
 These two interfaces are the component's own seam between its runtime and the code it generates (they are not in
-contracts: no other component consumes them).
+contracts: no other component consumes them). `Normalizer\ShapeNormalizer` implements the second by reading the DTO's
+shape at run time: it is the fallback without a compiled normalizer, and the reference the compiled ones are tested
+against.
 
 | Provider | When | How |
 | :--- | :--- | :--- |

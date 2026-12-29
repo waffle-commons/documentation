@@ -75,12 +75,10 @@ A blank field name, or an empty `in`/`notIn` value set, throws `\InvalidArgument
 - SQL compilers emit `IS NULL` / `IS NOT NULL` (`= ?` bound to `null` matched no row); the GraphQL compiler emits `_is_null`; MongoDB, Firestore and the in-memory evaluator test for null natively, and the in-memory evaluator checks before reading any row.
 - The Cassandra compiler rejects any `null` operand: CQL has no null test.
 
-### Enums (relocated to contracts in Beta-3 — ⚠️ BC)
+### Enums
 
 - `Waffle\Commons\Contracts\Data\Enum\Operator: string` — `Equal '='`, `NotEqual '<>'`, `GreaterThan '>'`, `GreaterThanOrEqual '>='`, `LessThan '<'`, `LessThanOrEqual '<='`, `In 'IN'`, `NotIn 'NOT IN'`, `Like 'LIKE'`; `isSetOperator(): bool` distinguishes `IN`/`NOT IN`.
 - `Waffle\Commons\Contracts\Data\Enum\Direction: string` — `Ascending 'ASC'`, `Descending 'DESC'`.
-
-> **Breaking change:** these enums previously lived at `Waffle\Commons\Data\Query\Operator` / `Direction`. Update imports to the `Contracts\Data\Enum` namespace.
 
 ## Repositories (RFC-022 §3)
 
@@ -102,8 +100,8 @@ public function findById(int|string $id): ?object;         // T|null
 
 | Backend | `save()` with an identity |
 | :--- | :--- |
-| MySQL, MariaDB | `INSERT … ON DUPLICATE KEY UPDATE` (`SQLWriteCompiler::compileUpsert()`) |
-| PostgreSQL, SQLite (3.24 or later) | `INSERT … ON CONFLICT ({idField}) DO UPDATE SET … = excluded.…`; the conflict target is the identity column |
+| MySQL, MariaDB | two to four statements in one transaction, because neither engine has an upsert limited to one key: `INSERT … ON DUPLICATE KEY UPDATE {idField} = {idField}` creates the record or locks the one in its way unchanged, then `UPDATE … WHERE {idField} = ?` reaches the record of the identity and no other |
+| PostgreSQL, SQLite (3.24 or later) | `INSERT … ON CONFLICT ({idField}) DO UPDATE SET … = excluded.…` (`SQLWriteCompiler::compileUpsert()`); the conflict target is the identity column |
 | SQL Server | `MERGE … WITH (HOLDLOCK)`, so two concurrent upserts cannot both insert |
 | Oracle | `MERGE … USING (SELECT … FROM DUAL)` |
 | GraphQL (Hasura-style) | `insert_{target}_one(object: …, on_conflict: {constraint: {target}_pkey, update_columns: […]})` (`GraphQLMutationCompiler::compileUpsert()`). The conflict target is the primary-key constraint under its **default name**, `{target}_pkey`: a target whose key constraint is named otherwise fails at the server, and `save()` throws |
@@ -113,7 +111,15 @@ public function findById(int|string $id): ?object;         // T|null
 | Firestore | creates or replaces the document under its id |
 | JSON file | the row with a matching identity is replaced, otherwise appended |
 
-The SQL upsert throws `\InvalidArgumentException` when the row has no column besides the identity.
+On the SQL backends:
+
+- **Another record is never changed.** A row that takes a value another record holds in a unique column (an e-mail address, a slug) makes `save()` throw a `DatabaseExceptionInterface`, whose `getSqlState()` is a constraint violation (`23000`, or `23505` on PostgreSQL). That record keeps every value.
+- **The row holds every column the table requires**, also when the record exists. MySQL, MariaDB, PostgreSQL and SQLite check the insert first, so a mapper that leaves out a `NOT NULL` column without a default fails even for an update.
+- **On MySQL and MariaDB, the table's triggers can fire more than once per save**, since the save is more than one statement: its insert trigger for a record that exists, its update trigger for a new one.
+- **MariaDB 11.6.2 and later refuse to write a record another transaction changed since yours first read** (`innodb_snapshot_isolation`, on by default: error 1020). `save()` reads nothing before it writes, so only the reads of your own transaction count; run that transaction again.
+- A row with no column besides the identity throws `\InvalidArgumentException`.
+
+A compiled write is a `Compiler\CompiledWrite` (`final readonly`): the SQL with its `?` placeholders in `$sql`, and the bound values, in order, in `$parameters`. No value is ever part of the SQL.
 
 Writes go through a pure **Data Mapper** — no Active Record. `Waffle\Commons\Contracts\Data\Mapper\DataMapperInterface` (`@template T of object`):
 
@@ -276,7 +282,7 @@ Live adapter: **`Driver\KeyValue\RedisKeyValueClient`** (`final`, requires `ext-
 public function find(CompiledMongoQuery $query): array; // list<array<string, int|float|string|bool|null>>
 ```
 
-Live adapter: **`Driver\Mongo\MongoDriverSession`** (`final`, requires `ext-mongodb`) — `__construct(Manager $manager, string $database, RowNormaliser $normaliser = new RowNormaliser())`. The port exists because the extension's `MongoDB\Driver\Manager` is `final` and cannot be doubled. Documents are read with an array type map and validated into flat scalar rows; **the BSON `_id` is excluded by default** (a BSON `ObjectId` is not a flat scalar and would rightly be rejected) — store an explicit scalar id field instead.
+Live adapter: **`Driver\Mongo\MongoDriverSession`** (`final`, requires `ext-mongodb`) — `__construct(Manager $manager, string $database, RowNormaliser $normaliser = new RowNormaliser(), int $maxTimeMs = self::DEFAULT_MAX_TIME_MS)`. `$maxTimeMs` is the server time limit sent with every find (*since `0.1.0-beta8`*): 30 000 ms by default, 0 for none; a negative one throws. The port exists because the extension's `MongoDB\Driver\Manager` is `final` and cannot be doubled. Documents are read with an array type map and validated into flat scalar rows; **the BSON `_id` is excluded by default** (a BSON `ObjectId` is not a flat scalar and would rightly be rejected) — store an explicit scalar id field instead.
 
 ### Wide-column — `Driver\Cql\CqlSessionInterface`
 

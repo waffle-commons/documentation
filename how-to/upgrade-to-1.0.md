@@ -93,6 +93,7 @@ it, so these surface on the first boot or the first test that touches the class.
 | `Telemetry\Metrics\PoolStatsInterface` | `idle()` is renamed `idleConnections()`. |
 | `EventDispatcher\ListenerProviderInterface` | Removed: implement PSR-14's `Psr\EventDispatcher\ListenerProviderInterface`. |
 
+<!-- docs-coverage: ignore ExitCode::isSuccess, Constant::OAUTH_TRANSACTION_COOKIE, Constant::COMMAND_NAME_SEPARATOR, MetricType::Histogram -->
 **If your code calls or names one of these:**
 
 | Symbol | Change |
@@ -170,7 +171,8 @@ These run without an error but behave differently. §8.3 of `BC-POLICY.md` has t
 - **Routes match their path exactly, slashes included.** A route declared as `/users` does not match `/users/` or
   `//users`: both answer 404. Declare the second path if your clients use it.
 - **`save()` persists whether or not the record exists**, on every backend: SQL compiles an upsert per dialect, and
-  GraphQL inserts with `on_conflict`.
+  GraphQL inserts with `on_conflict`. A mapper's `toRow()` must therefore return every column the table requires:
+  beta7 only updated an existing record, and accepted a row that left one out.
 - **The cache stores every value as JSON.** `ArrayCache` returns an object as an associative array, as the file and
   Redis adapters did, and refuses a value JSON cannot encode (`set()` returns false). A TTL of 0 or less deletes the
   entry. `RedisCache::compute()` runs a Lua script, so the Redis ACL must allow `EVAL` for the cache's user.
